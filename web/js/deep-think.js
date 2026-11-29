@@ -8,7 +8,8 @@
 //   训练：Adam（学习率 0.001，β1 0.9，β2 0.999，ε 1e-8），每批 1 个样本，1 轮；初始化和 Keras 默认一样（Glorot 均匀、循环权重正交、遗忘门偏置 1）
 // 数据的用法也和原项目一样：开奖按新的在前排，前 70%（最近的开奖）做训练样本、从新到旧学 1 轮，后 30%（更早的开奖）只用来检验（按位置对号）；
 //   唯一的补充：维特比解码万一出现重复的红球，改取不重复的路径里得分最高的一条（原项目没有处理，网页上必须给出不重复的一注）
-// 初始化和 dropout 用固定种子：同样的开奖数据，每次结果完全一样，开出新一期才会变
+// 初始化也和原项目一样不固定种子：每次训练的起点都不同；和原项目“数据更新后训练一次、之后用存下的模型预测”一样，
+//   同一期数据只训练一次，结果存在浏览器里，再点或刷新都一样；开出新一期才重新训练、给出新的一注
 const WEEKDAYS=["周日","周一","周二","周三","周四","周五","周六"] // 星期的写法（getUTCDay 的 0～6）
 const historyCache={} // 上次读到的开奖历史：彩种 → 数据（联网失败时用）
 async function loadHistory(type){ // 读取开奖历史（data/ssq.json、data/dlt.json，每期：[期号, 日期, 红球, 蓝球]，新的在前）：每次都向服务器确认最新版本，页面一直开着也能用上新开奖
@@ -28,9 +29,9 @@ function gapBucket(g){ // 当前遗漏分档（朴素贝叶斯用）：0、1～2
   return g===0?0:g<=2?1:g<=5?2:g<=10?3:g<=20?4:5 // 六档
 }
 function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测、再学习全部开奖，最后预测下一期（在后台线程里运行，不能用外面的变量）
-  const {seqs,kind,S,C,seed}=job // 每期这种球的号码（从早到晚，从小到大）、模型（crf：LSTM + CRF；lstm3：三层 LSTM）、每期几个号、号码总数、固定种子
+  const {seqs,kind,S,C,seed}=job // 每期这种球的号码（从早到晚，从小到大）、模型（crf：LSTM + CRF；lstm3：三层 LSTM）、每期几个号、号码总数、这次训练的种子
   const E=32,H=32,G=4*H,WIN=3,LR=.001,B1=.9,B2=.999,EPS=1e-8 // 嵌入 32 维、LSTM 32 维、四个门、窗口 3 期、Adam 的参数（和原项目一样）
-  let st=seed>>>0;const rnd=()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296} // 固定种子的数列（mulberry32）：初始化和 dropout 用
+  let st=seed>>>0;const rnd=()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296} // 按种子生成的数列（mulberry32）：初始化和 dropout 用
   const nrm=()=>{let u=0;while(u===0)u=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*rnd())} // 标准正态（Box–Muller，正交初始化用）
   const P=[] // 全部参数（Adam 逐个更新）
   const param=(n,init)=>{const w=new Float64Array(n);if(init)init(w);const p={w,g:new Float64Array(n),m:new Float64Array(n),v:new Float64Array(n)};P.push(p);return p} // 一组参数：值、梯度、Adam 的一阶和二阶矩
@@ -124,12 +125,24 @@ function runNet(job){ // 在后台线程里训练一种球的模型（不卡页�
     }catch(error){setTimeout(()=>{try{resolve(lottoNet(job))}catch(err){reject(err)}},0)} // 不支持后台线程：在页面里算
   })
 }
-const netCache={} // 算过的结果：彩种和最新一期 → 红球、蓝球的结果（同样的数据结果一样，不用重算）
-function trainFor(type,draws,rule){ // 一种彩票的红球、蓝球模型（两个后台线程同时训练）
+const netCache={} // 这次打开页面后训练过的结果：彩种和最新一期 → 红球、蓝球的结果
+const NET_STORE="deep-net-v1" // 存在浏览器里的训练结果（每个彩种只留最新一期的）
+function loadStored(type,key){ // 读取存下的训练结果（同一期数据训练过就直接用，和原项目用存下的模型预测一样）
+  try{const all=JSON.parse(localStorage.getItem(NET_STORE)||"{}"),hit=all[type];return hit&&hit.key===key?hit.result:null}catch(error){return null} // 读不到（无痕模式等）就重新训练
+}
+function saveStored(type,key,result){ // 存下训练结果（每个彩种只留最新一期）
+  try{const all=JSON.parse(localStorage.getItem(NET_STORE)||"{}");all[type]={key,result};localStorage.setItem(NET_STORE,JSON.stringify(all))}catch(error){} // 存不了也不影响这次的结果
+}
+function freshSeed(){ // 每次训练的起点（和原项目一样不固定）
+  try{return crypto.getRandomValues(new Uint32Array(1))[0]}catch(error){return (Date.now()*2654435761)>>>0} // 浏览器的安全数；极老的浏览器用时间
+}
+function trainFor(type,draws,rule){ // 一种彩票的红球、蓝球模型（两个后台线程同时训练）；同一期数据只训练一次
   const key=`${type}|${draws[0][0]}|${draws.length}` // 彩种、最新期号、期数
-  if(!netCache[key]){const seq=col=>draws.map(d=>d[col]).reverse() // 每期的号码，从早到晚
-    netCache[key]=Promise.all([runNet({seqs:seq(2),kind:"crf",S:rule.red[0],C:rule.red[1],seed:1}),runNet({seqs:seq(3),kind:rule.blue[0]>1?"crf":"lstm3",S:rule.blue[0],C:rule.blue[1],seed:2})]) // 红球 LSTM + CRF；蓝球一个号用三层 LSTM，两个号用 LSTM + CRF
-    netCache[key].catch(()=>{delete netCache[key]})} // 出错时下次重算
+  if(!netCache[key]){const stored=loadStored(type,key) // 这期数据训练过就直接用
+    if(stored) netCache[key]=Promise.resolve(stored)
+    else{const seq=col=>draws.map(d=>d[col]).reverse() // 每期的号码，从早到晚
+      netCache[key]=Promise.all([runNet({seqs:seq(2),kind:"crf",S:rule.red[0],C:rule.red[1],seed:freshSeed()}),runNet({seqs:seq(3),kind:rule.blue[0]>1?"crf":"lstm3",S:rule.blue[0],C:rule.blue[1],seed:freshSeed()})]) // 红球 LSTM + CRF；蓝球一个号用三层 LSTM，两个号用 LSTM + CRF
+      netCache[key].then(result=>saveStored(type,key,result),()=>{delete netCache[key]})}} // 训练完存起来；出错时下次重算
   return netCache[key]
 }
 function nextDrawDate(latest,days){ // 下一期的开奖日期：从最新一期往后找第一个开奖日（节假日停售时会顺延，所以只是预计）
