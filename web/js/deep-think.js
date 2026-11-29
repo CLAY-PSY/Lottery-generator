@@ -3,11 +3,12 @@
 //   样本：窗口 3 期，用前 3 期的号码（新的一期在前）预测下一期；号码减 1 当成类别
 //   红球（LstmWithCRFModel）：嵌入层（号码数 × 32）→ 每个位置一个 LSTM(32) 看前 3 期 → 一个 LSTM(32) 把各位置串成序列 → 全连接（号码数）→ CRF（学号码之间的转移矩阵），
 //     损失是 CRF 负对数似然，预测用维特比解码
-//   蓝球：双色球（SignalLstmModel）嵌入层 16×32 → 三层 LSTM(32)（最后一层循环 dropout 0.2）→ softmax 16 类，交叉熵损失，取概率最高的号；
+//   蓝球：双色球（SignalLstmModel）嵌入层 16×32 → 三层 LSTM(32)（最后一层写了循环 dropout 0.2，但原项目训练时没把 Keras 设成训练状态，
+//     dropout 实际没有生效，这里照实际行为不加）→ softmax 16 类，交叉熵损失，取概率最高的号；
 //     大乐透和红球一样用 LSTM + CRF（2 个位置、12 类）
 //   训练：Adam（学习率 0.001，β1 0.9，β2 0.999，ε 1e-8），每批 1 个样本，1 轮；初始化和 Keras 默认一样（Glorot 均匀、循环权重正交、遗忘门偏置 1）
 // 数据的用法也和原项目一样：开奖按新的在前排，前 70%（最近的开奖）做训练样本、从新到旧学 1 轮，后 30%（更早的开奖）只用来检验（按位置对号）；
-//   唯一的补充：维特比解码万一出现重复的红球，改取不重复的路径里得分最高的一条（原项目没有处理，网页上必须给出不重复的一注）
+//   维特比解码的结果原样给出（原项目不处理重复的红球；万一有重号，自我检查不通过，再点一次会重新训练）
 // 初始化也和原项目一样不固定种子：每次训练的起点都不同；和原项目“数据更新后训练一次、之后用存下的模型预测”一样，
 //   同一期数据只训练一次，结果存在浏览器里，再点或刷新都一样；开出新一期才重新训练、给出新的一注
 const WEEKDAYS=["周日","周一","周二","周三","周四","周五","周六"] // 星期的写法（getUTCDay 的 0～6）
@@ -69,16 +70,12 @@ function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测�
   function viterbi(){const A=trans.w;for(let c=0;c<C;c++)vd[c]=u[c] // 维特比解码（原项目的 crf_decode）
     for(let s=1;s<S;s++){for(let c=0;c<C;c++){let best=-Infinity,bi=0;for(let i=0;i<C;i++){const v=vd[i]+A[i*C+c];if(v>best){best=v;bi=i}}vn[c]=best+u[s*C+c];vb[s*C+c]=bi}vd.set(vn)}
     let c=0;for(let i=1;i<C;i++)if(vd[i]>vd[c])c=i;const path=new Array(S);path[S-1]=c;for(let s=S-1;s>0;s--){c=vb[s*C+c];path[s-1]=c}return path}
-  function uniquePaths(){const A=trans.w;let beams=[{s:0,p:[]}] // 不重复号码的路径：束搜索（宽 512），按 CRF 得分从高到低
-    for(let s=0;s<S;s++){const nb=[];for(const b of beams)for(let c=0;c<C;c++){if(b.p.includes(c))continue;nb.push({s:b.s+u[s*C+c]+(s?A[b.p[s-1]*C+c]:0),p:[...b.p,c]})}nb.sort((x,y)=>y.s-x.s);beams=nb.slice(0,512)}
-    return beams.slice(0,6).map(b=>b.p)}
-  let mask=null;const MK=new Float64Array(H) // 循环 dropout 的遮罩
+  const mask=null // 循环 dropout：原项目写了 0.2，但训练循环直接 sess.run、没有把 Keras 的学习阶段设成训练，所以实际不生效；这里也不加
   function forward(inp,train){ // 前向：inp 是前 3 期（新的在前），每期 S 个号码（从 0 起）
     if(kind==='crf'){
       for(let s=0;s<S;s++){const L=slots[s];for(let t=0;t<WIN;t++)L.X.set(emb.w.subarray(inp[t][s]*E,inp[t][s]*E+E),t*E);fwd(L,null);top.X.set(L.HO.subarray((WIN-1)*H,WIN*H),s*H)} // 每个位置的 LSTM 看前 3 期，取最后的输出
       fwd(top,null);for(let s=0;s<S;s++)dense(top.HO,s*H,s*C)} // 跨位置的 LSTM，再接全连接
     else{for(let t=0;t<WIN;t++)l1.X.set(emb.w.subarray(inp[t][0]*E,inp[t][0]*E+E),t*E);fwd(l1,null);l2.X.set(l1.HO);fwd(l2,null);l3.X.set(l2.HO) // 三层 LSTM
-      if(train){for(let i=0;i<H;i++)MK[i]=rnd()<.2?0:1/.8;mask=MK}else mask=null // 训练时最后一层用循环 dropout 0.2
       fwd(l3,mask);dense(l3.HO,(WIN-1)*H,0)}}
   function backward(inp,target){ // 反向：算损失，梯度累加到各参数
     if(kind==='crf'){const A=trans.w;let amax=-Infinity;for(let i=0;i<C*C;i++)if(A[i]>amax)amax=A[i];for(let i=0;i<C*C;i++)eA[i]=Math.exp(A[i]-amax) // CRF：缩放的前向后向算法
@@ -110,8 +107,8 @@ function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测�
   let pos=0,hit=0 // 检验：按位置猜中的个数（原项目的算法）、猜的号在开奖号里出现的个数
   for(const s of test){forward(s.x,false);const pred=kind==='crf'?viterbi():[order()[0]];pred.forEach((c,k)=>{if(c===s.y[k])pos++;if(s.y.includes(c))hit++})} // 用没学过的更早开奖检验
   forward([rows[0],rows[1],rows[2]],false) // 下一期：输入最近 3 期（新的在前）
-  const plain=kind==='crf'?viterbi():[order()[0]],alts=kind==='crf'?uniquePaths():order().slice(0,6).map(c=>[c]),dup=new Set(plain).size<plain.length // 维特比解码的结果、不重复的备选（从好到差）、有没有重号
-  return {pred:(dup?alts[0]:plain).map(c=>c+1),plain:plain.map(c=>c+1),alts:alts.map(p=>p.map(c=>c+1)),dup,trainN:train.length,testN:test.length,trainDraws:cut,testDraws:N-cut,posRate:pos/(test.length*S),hitPer:hit/test.length,lossFirst:lossA/nA,lossLast:lossB/nB,params:nParams} // 结果
+  const plain=kind==='crf'?viterbi():[order()[0]],dup=new Set(plain).size<plain.length // 维特比解码的结果（原项目的 pred_sequence）、蓝球取概率最高的号；有没有重号
+  return {pred:plain.map(c=>c+1),dup,trainN:train.length,testN:test.length,trainDraws:cut,testDraws:N-cut,posRate:pos/(test.length*S),hitPer:hit/test.length,lossFirst:lossA/nA,lossLast:lossB/nB,params:nParams} // 结果
 }
 let netWorkerUrl=null // 后台线程的脚本地址（只生成一次）
 function runNet(job){ // 在后台线程里训练一种球的模型（不卡页面）；浏览器不支持时在页面里算
@@ -126,7 +123,7 @@ function runNet(job){ // 在后台线程里训练一种球的模型（不卡页�
   })
 }
 const netCache={} // 这次打开页面后训练过的结果：彩种和最新一期 → 红球、蓝球的结果
-const NET_STORE="deep-net-v1" // 存在浏览器里的训练结果（每个彩种只留最新一期的）
+const NET_STORE="deep-net-v3" // 存在浏览器里的训练结果（每个彩种只留最新一期的；改了算法要把版本号加 1，旧结果就不用了）
 function loadStored(type,key){ // 读取存下的训练结果（同一期数据训练过就直接用，和原项目用存下的模型预测一样）
   try{const all=JSON.parse(localStorage.getItem(NET_STORE)||"{}"),hit=all[type];return hit&&hit.key===key?hit.result:null}catch(error){return null} // 读不到（无痕模式等）就重新训练
 }
@@ -142,7 +139,7 @@ function trainFor(type,draws,rule){ // 一种彩票的红球、蓝球模型（�
     if(stored) netCache[key]=Promise.resolve(stored)
     else{const seq=col=>draws.map(d=>d[col]).reverse() // 每期的号码，从早到晚
       netCache[key]=Promise.all([runNet({seqs:seq(2),kind:"crf",S:rule.red[0],C:rule.red[1],seed:freshSeed()}),runNet({seqs:seq(3),kind:rule.blue[0]>1?"crf":"lstm3",S:rule.blue[0],C:rule.blue[1],seed:freshSeed()})]) // 红球 LSTM + CRF；蓝球一个号用三层 LSTM，两个号用 LSTM + CRF
-      netCache[key].then(result=>saveStored(type,key,result),()=>{delete netCache[key]})}} // 训练完存起来；出错时下次重算
+      netCache[key].then(result=>{if(result[0].dup||result[1].dup)delete netCache[key];else saveStored(type,key,result)},()=>{delete netCache[key]})}} // 训练完存起来；有重号（自我检查不通过）或出错时，下次重新训练
   return netCache[key]
 }
 function nextDrawDate(latest,days){ // 下一期的开奖日期：从最新一期往后找第一个开奖日（节假日停售时会顺延，所以只是预计）
@@ -209,17 +206,12 @@ async function generateDeep(){ // 深度思考：思考过程在下面的结果�
     await write("第二步｜搭建模型",`红球：每个位置先用 LSTM 记住最近 3 期的走势，再把 ${kr} 个位置连成一串，用 CRF 学号码之间的搭配规律。蓝球：${blueOne?"三层 LSTM 看最近 3 期的变化，算出每个号的概率":`同样用 LSTM + CRF，把 ${kb} 个号连起来看`}。两个模型共约 ${(nParams/1e4).toFixed(1)} 万个参数。`)
     await write("第三步｜训练模型",`从最新一期往前，每组训练样本用 Adam（学习率 0.001）修正一次参数，全部训练样本学一遍。`)
     const [R,B]=await job // 等训练完（不显示进度）
-    const jackpots=new Set(draws.map(d=>d[2].join(",")+"|"+d[3].join(","))) // 开过的头奖组合
-    const reds=[...R.pred].sort((a,b)=>a-b) // 红球：维特比解码的结果（有重号时是不重复的最高分组合），从小到大
-    const blueCands=[B.pred,...B.alts].map(p=>[...p].sort((a,b)=>a-b)) // 蓝球：解码结果，再往后是备选
-    let blues=blueCands[0] // 蓝球
-    const key=()=>reds.join(",")+"|"+blues.join(",") // 这一注的写法（和头奖记录一样的格式）
-    for(let i=1;jackpots.has(key())&&i<blueCands.length;i++)blues=blueCands[i] // 万一和开过的头奖一模一样，蓝球换成下一个备选
+    const reds=[...R.pred].sort((a,b)=>a-b),blues=[...B.pred].sort((a,b)=>a-b) // 模型给出的红球、蓝球（原样，按从小到大显示）
     const expR=kr*kr/Mr,expB=kb*kb/Mb // 理论上每期平均有几个号出现在开奖号里
     await write("第四步｜检验成绩",`训练时红球的误差从开始的 ${R.lossFirst.toFixed(1)} 降到 ${R.lossLast.toFixed(1)}。用没学过的 ${fmt(R.testN)} 组样本检验：红球按位置猜中 ${pct1(R.posRate)}，平均每期 ${R.hitPer.toFixed(2)} 个号出现在开奖号里（理论 ${expR.toFixed(2)} 个）；蓝球${blueOne?`猜中 ${pct1(B.posRate)}（理论 ${pct1(1/Mb)}）`:`按位置猜中 ${pct1(B.posRate)}，平均每期 ${B.hitPer.toFixed(2)} 个（理论 ${expB.toFixed(2)} 个）`}。`)
-    await write("第五步｜预测下一期",`把最近 3 期交给模型：红球用维特比算法找整体得分最高的一组${R.dup?"（结果里有重复的号，换成不重复的最高分组合）":""}，红 ${nums(reds)}；蓝球${blueOne?"取概率最高的号":"同样取整体得分最高的一组"}，蓝 ${nums(blues)}。`)
+    await write("第五步｜预测下一期",`把最近 3 期交给模型：红球用维特比算法找整体得分最高的一组，红 ${nums(reds)}；蓝球${blueOne?"取概率最高的号":"同样取整体得分最高的一组"}，蓝 ${nums(blues)}。`)
     const okNums=(v,[n,max])=>v.length===n&&v.every((y,i)=>y>=1&&y<=max&&(!i||y>v[i-1])) // 个数、范围、从小到大不重复
-    const ok=okNums(reds,rule.red)&&okNums(blues,rule.blue)&&!jackpots.has(key()) // 自我检查
+    const ok=okNums(reds,rule.red)&&okNums(blues,rule.blue) // 自我检查
     await write("第六步｜自我检查",ok?"号码个数和范围正确，全部通过。":"有一项没通过，请再试一次。")
     title.textContent="已深度思考" // 标题改成已完成（不显示用时）
     resultInner.classList.add("deep-done") // 想完了（思考过程留在窗口里，可以上下滑动回看）
