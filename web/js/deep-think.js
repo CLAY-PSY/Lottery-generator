@@ -3,13 +3,15 @@
 //   样本：窗口 3 期，用前 3 期的号码（新的一期在前）预测下一期；号码减 1 当成类别
 //   红球（LstmWithCRFModel）：嵌入层（号码数 × 32）→ 每个位置一个 LSTM(32) 看前 3 期 → 一个 LSTM(32) 把各位置串成序列 → 全连接（号码数）→ CRF（学号码之间的转移矩阵），
 //     损失是 CRF 负对数似然，预测用维特比解码
-//   蓝球：双色球（SignalLstmModel）嵌入层 16×32 → 三层 LSTM(32)（最后一层循环 dropout 0.2）→ softmax 16 类，交叉熵损失，取概率最高的号；
+//   蓝球：双色球（SignalLstmModel）嵌入层 16×32 → 三层 LSTM(32)（最后一层写了循环 dropout 0.2，但原项目训练时没把 Keras 设成训练状态，
+//     dropout 实际没有生效，这里照实际行为不加）→ softmax 16 类，交叉熵损失，取概率最高的号；
 //     大乐透和红球一样用 LSTM + CRF（2 个位置、12 类）
 //   训练：Adam（学习率 0.001，β1 0.9，β2 0.999，ε 1e-8），每批 1 个样本，1 轮；初始化和 Keras 默认一样（Glorot 均匀、循环权重正交、遗忘门偏置 1）
 // 数据的用法也和原项目一样：开奖按新的在前排，前 70%（最近的开奖）做训练样本、从新到旧学 1 轮，后 30%（更早的开奖）只用来检验（按位置对号）；
 //   唯一的补充：维特比解码万一出现重复的红球，改取不重复的路径里得分最高的一条（原项目没有处理，网页上必须给出不重复的一注）
-// 初始化也和原项目一样不固定种子：每次训练的起点都不同；和原项目“数据更新后训练一次、之后用存下的模型预测”一样，
-//   同一期数据只训练一次，结果存在浏览器里，再点或刷新都一样；开出新一期才重新训练、给出新的一注
+// 训练起点（初始化和 dropout 用的种子）由彩种、最新期号、期数算出，模型里的 exp、log、tanh 只用加减乘除自己算：
+//   同一份开奖数据，换哪个浏览器、哪台设备结果都一样；开出新一期，数据和起点一起变，重新训练给出新的一注。
+//   和原项目“数据更新后训练一次、之后用存下的模型预测”一样，同一期数据只训练一次，结果存在浏览器里
 const WEEKDAYS=["周日","周一","周二","周三","周四","周五","周六"] // 星期的写法（getUTCDay 的 0～6）
 const historyCache={} // 上次读到的开奖历史：彩种 → 数据（联网失败时用）
 async function loadHistory(type){ // 读取开奖历史（data/ssq.json、data/dlt.json，每期：[期号, 日期, 红球, 蓝球]，新的在前）：每次都向服务器确认最新版本，页面一直开着也能用上新开奖
@@ -32,7 +34,16 @@ function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测�
   const {seqs,kind,S,C,seed}=job // 每期这种球的号码（从早到晚，从小到大）、模型（crf：LSTM + CRF；lstm3：三层 LSTM）、每期几个号、号码总数、这次训练的种子
   const E=32,H=32,G=4*H,WIN=3,LR=.001,B1=.9,B2=.999,EPS=1e-8 // 嵌入 32 维、LSTM 32 维、四个门、窗口 3 期、Adam 的参数（和原项目一样）
   let st=seed>>>0;const rnd=()=>{st=(st+0x6D2B79F5)>>>0;let t=st;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296} // 按种子生成的数列（mulberry32）：初始化和 dropout 用
-  const nrm=()=>{let u=0;while(u===0)u=rnd();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*rnd())} // 标准正态（Box–Muller，正交初始化用）
+  // 数学函数自己算（只用加减乘除）：各浏览器自带的 exp、log、tanh 最后一位可能不同，几千步训练后会把结果带偏；自己算就保证换哪个浏览器结果都一样
+  const LN2H=6.93147180369123816490e-01,LN2L=1.90821492927058770002e-10,INVLN2=1.44269504088896338700e+00 // ln2 拆成高低两段（高段乘整数不丢精度）、1/ln2
+  const P2=new Float64Array(2201);{let v=1;for(let k=0;k<=1100;k++){P2[1100+k]=v;v*=2}v=1;for(let k=0;k<=1100;k++){P2[1100-k]=v;v/=2}} // 2 的整数次方（乘除 2 是精确的）
+  const dexp=x=>{if(x>700)x=700;else if(x<-745)return 0;const k=Math.round(x*INVLN2),r=(x-k*LN2H)-k*LN2L;let q=1/6227020800 // e^x = 2^k · e^r，|r| ≤ ln2/2，e^r 用 13 阶泰勒展开
+    q=q*r+1/479001600;q=q*r+1/39916800;q=q*r+1/3628800;q=q*r+1/362880;q=q*r+1/40320;q=q*r+1/5040;q=q*r+1/720;q=q*r+1/120;q=q*r+1/24;q=q*r+1/6;q=q*r+.5;q=q*r+1;q=q*r+1;return q*P2[1100+k]}
+  const dlog=x=>{let e=0;while(x>=1.4142135623730951){x*=.5;e++}while(x<.7071067811865476){x*=2;e--}const t=(x-1)/(x+1),t2=t*t;let q=1/21;for(let d=19;d>=1;d-=2)q=q*t2+1/d;return 2*t*q+e*LN2H+e*LN2L} // ln x = e·ln2 + 2·artanh(t)
+  const dtanh=x=>1-2/(dexp(2*x)+1) // tanh
+  const CF=[];{let f=1;for(let n=0;n<=16;n++){if(n)f*=(2*n-1)*(2*n);CF.push((n%2?-1:1)/f)}} // cos 泰勒展开的系数 (−1)ⁿ/(2n)!
+  const dcos=x=>{const y=x-Math.PI,y2=y*y;let q=CF[16];for(let n=15;n>=0;n--)q=q*y2+CF[n];return -q} // cos x（x 在 0～2π，cos x = −cos(x−π)）
+  const nrm=()=>{let u=0;while(u===0)u=rnd();return Math.sqrt(-2*dlog(u))*dcos(2*Math.PI*rnd())} // 标准正态（Box–Muller，和 Keras 正交初始化一样先取正态矩阵）
   const P=[] // 全部参数（Adam 逐个更新）
   const param=(n,init)=>{const w=new Float64Array(n);if(init)init(w);const p={w,g:new Float64Array(n),m:new Float64Array(n),v:new Float64Array(n)};P.push(p);return p} // 一组参数：值、梯度、Adam 的一阶和二阶矩
   const glorot=(fi,fo)=>w=>{const l=Math.sqrt(6/(fi+fo));for(let i=0;i<w.length;i++)w[i]=(rnd()*2-1)*l} // Glorot 均匀初始化（Keras 默认）
@@ -47,8 +58,8 @@ function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测�
     for(let t=0;t<T;t++){const z=GA.subarray(t*G,t*G+G);z.set(b);const xo=t*I,ho=t*H,hp=t?HO.subarray((t-1)*H,t*H):ZH,cp=t?CO.subarray((t-1)*H,t*H):ZH
       for(let i=0;i<I;i++){const xi=X[xo+i],o=i*G;for(let j=0;j<G;j++)z[j]+=xi*W[o+j]} // x·W
       for(let i=0;i<H;i++){const hi=mask?hp[i]*mask[i]:hp[i];HM[ho+i]=hi;const o=i*G;for(let j=0;j<G;j++)z[j]+=hi*U[o+j]} // h·U（循环 dropout 只作用在这里）
-      for(let k=0;k<H;k++){const ig=1/(1+Math.exp(-z[k])),fg=1/(1+Math.exp(-z[H+k])),gg=Math.tanh(z[2*H+k]),og=1/(1+Math.exp(-z[3*H+k])) // 输入门、遗忘门、候选值、输出门
-        z[k]=ig;z[H+k]=fg;z[2*H+k]=gg;z[3*H+k]=og;const c=fg*cp[k]+ig*gg,tc=Math.tanh(c);CO[ho+k]=c;TC[ho+k]=tc;HO[ho+k]=og*tc}}} // c = f·c' + i·g，h = o·tanh(c)
+      for(let k=0;k<H;k++){const ig=1/(1+dexp(-z[k])),fg=1/(1+dexp(-z[H+k])),gg=dtanh(z[2*H+k]),og=1/(1+dexp(-z[3*H+k])) // 输入门、遗忘门、候选值、输出门
+        z[k]=ig;z[H+k]=fg;z[2*H+k]=gg;z[3*H+k]=og;const c=fg*cp[k]+ig*gg,tc=dtanh(c);CO[ho+k]=c;TC[ho+k]=tc;HO[ho+k]=og*tc}}} // c = f·c' + i·g，h = o·tanh(c)
   function bwd(L,mask){const {I,T,X,HM,GA,TC,CO,DH,DX,dz,dhn,dcn}=L,W=L.W.w,U=L.U.w,gW=L.W.g,gU=L.U.g,gb=L.b.g;dhn.fill(0);dcn.fill(0) // LSTM 反向（沿时间反向传播）：DH 是每步输出的梯度，算出每步输入的梯度 DX，并累加参数梯度
     for(let t=T-1;t>=0;t--){const go=t*G,ho=t*H,xo=t*I,cp=t?CO.subarray((t-1)*H,t*H):ZH
       for(let k=0;k<H;k++){const d=DH[ho+k]+dhn[k],ig=GA[go+k],fg=GA[go+H+k],gg=GA[go+2*H+k],og=GA[go+3*H+k],tc=TC[ho+k],dc=dcn[k]+d*og*(1-tc*tc)
@@ -72,20 +83,19 @@ function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测�
   function uniquePaths(){const A=trans.w;let beams=[{s:0,p:[]}] // 不重复号码的路径：束搜索（宽 512），按 CRF 得分从高到低
     for(let s=0;s<S;s++){const nb=[];for(const b of beams)for(let c=0;c<C;c++){if(b.p.includes(c))continue;nb.push({s:b.s+u[s*C+c]+(s?A[b.p[s-1]*C+c]:0),p:[...b.p,c]})}nb.sort((x,y)=>y.s-x.s);beams=nb.slice(0,512)}
     return beams.slice(0,6).map(b=>b.p)}
-  let mask=null;const MK=new Float64Array(H) // 循环 dropout 的遮罩
+  const mask=null // 循环 dropout：原项目写了 0.2，但训练循环直接 sess.run、没有把 Keras 的学习阶段设成训练，所以实际不生效；这里也不加
   function forward(inp,train){ // 前向：inp 是前 3 期（新的在前），每期 S 个号码（从 0 起）
     if(kind==='crf'){
       for(let s=0;s<S;s++){const L=slots[s];for(let t=0;t<WIN;t++)L.X.set(emb.w.subarray(inp[t][s]*E,inp[t][s]*E+E),t*E);fwd(L,null);top.X.set(L.HO.subarray((WIN-1)*H,WIN*H),s*H)} // 每个位置的 LSTM 看前 3 期，取最后的输出
       fwd(top,null);for(let s=0;s<S;s++)dense(top.HO,s*H,s*C)} // 跨位置的 LSTM，再接全连接
     else{for(let t=0;t<WIN;t++)l1.X.set(emb.w.subarray(inp[t][0]*E,inp[t][0]*E+E),t*E);fwd(l1,null);l2.X.set(l1.HO);fwd(l2,null);l3.X.set(l2.HO) // 三层 LSTM
-      if(train){for(let i=0;i<H;i++)MK[i]=rnd()<.2?0:1/.8;mask=MK}else mask=null // 训练时最后一层用循环 dropout 0.2
       fwd(l3,mask);dense(l3.HO,(WIN-1)*H,0)}}
   function backward(inp,target){ // 反向：算损失，梯度累加到各参数
-    if(kind==='crf'){const A=trans.w;let amax=-Infinity;for(let i=0;i<C*C;i++)if(A[i]>amax)amax=A[i];for(let i=0;i<C*C;i++)eA[i]=Math.exp(A[i]-amax) // CRF：缩放的前向后向算法
+    if(kind==='crf'){const A=trans.w;let amax=-Infinity;for(let i=0;i<C*C;i++)if(A[i]>amax)amax=A[i];for(let i=0;i<C*C;i++)eA[i]=dexp(A[i]-amax) // CRF：缩放的前向后向算法
       let logZ=(S-1)*amax
-      for(let s=0;s<S;s++){let mu=-Infinity;for(let c=0;c<C;c++)if(u[s*C+c]>mu)mu=u[s*C+c];for(let c=0;c<C;c++)eu[s*C+c]=Math.exp(u[s*C+c]-mu);logZ+=mu}
-      let z=0;for(let c=0;c<C;c++){al[c]=eu[c];z+=al[c]}for(let c=0;c<C;c++)al[c]/=z;zs[0]=z;logZ+=Math.log(z)
-      for(let s=1;s<S;s++){z=0;for(let c=0;c<C;c++){let v=0;for(let i=0;i<C;i++)v+=al[(s-1)*C+i]*eA[i*C+c];v*=eu[s*C+c];al[s*C+c]=v;z+=v}for(let c=0;c<C;c++)al[s*C+c]/=z;zs[s]=z;logZ+=Math.log(z)}
+      for(let s=0;s<S;s++){let mu=-Infinity;for(let c=0;c<C;c++)if(u[s*C+c]>mu)mu=u[s*C+c];for(let c=0;c<C;c++)eu[s*C+c]=dexp(u[s*C+c]-mu);logZ+=mu}
+      let z=0;for(let c=0;c<C;c++){al[c]=eu[c];z+=al[c]}for(let c=0;c<C;c++)al[c]/=z;zs[0]=z;logZ+=dlog(z)
+      for(let s=1;s<S;s++){z=0;for(let c=0;c<C;c++){let v=0;for(let i=0;i<C;i++)v+=al[(s-1)*C+i]*eA[i*C+c];v*=eu[s*C+c];al[s*C+c]=v;z+=v}for(let c=0;c<C;c++)al[s*C+c]/=z;zs[s]=z;logZ+=dlog(z)}
       for(let c=0;c<C;c++)be[(S-1)*C+c]=1
       for(let s=S-2;s>=0;s--)for(let i=0;i<C;i++){let v=0;for(let c=0;c<C;c++)v+=eA[i*C+c]*eu[(s+1)*C+c]*be[(s+1)*C+c];be[s*C+i]=v/zs[s+1]}
       let gold=0;for(let s=0;s<S;s++){gold+=u[s*C+target[s]];if(s)gold+=A[target[s-1]*C+target[s]]} // 真实号码序列的得分
@@ -94,14 +104,14 @@ function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测�
       top.DH.fill(0);for(let s=0;s<S;s++)denseB(top.HO,s*H,s*C,top.DH,s*H);bwd(top,null)
       for(let s=0;s<S;s++){const L=slots[s];L.DH.fill(0);L.DH.set(top.DX.subarray(s*H,s*H+H),(WIN-1)*H);bwd(L,null);for(let t=0;t<WIN;t++){const o=inp[t][s]*E;for(let k=0;k<E;k++)emb.g[o+k]+=L.DX[t*E+k]}}
       return logZ-gold} // 负对数似然
-    let m=-Infinity;for(let c=0;c<C;c++)if(u[c]>m)m=u[c];let sum=0;for(let c=0;c<C;c++){du[c]=Math.exp(u[c]-m);sum+=du[c]}for(let c=0;c<C;c++)du[c]/=sum // softmax
-    const loss=-Math.log(du[target[0]]);du[target[0]]-=1 // 交叉熵
+    let m=-Infinity;for(let c=0;c<C;c++)if(u[c]>m)m=u[c];let sum=0;for(let c=0;c<C;c++){du[c]=dexp(u[c]-m);sum+=du[c]}for(let c=0;c<C;c++)du[c]/=sum // softmax
+    const loss=-dlog(du[target[0]]);du[target[0]]-=1 // 交叉熵
     l3.DH.fill(0);denseB(l3.HO,(WIN-1)*H,0,l3.DH,(WIN-1)*H);bwd(l3,mask);l2.DH.set(l3.DX);bwd(l2,null);l1.DH.set(l2.DX);bwd(l1,null)
     for(let t=0;t<WIN;t++){const o=inp[t][0]*E;for(let k=0;k<E;k++)emb.g[o+k]+=l1.DX[t*E+k]}
     return loss}
   const order=()=>Array.from({length:C},(_,c)=>c).sort((a,b)=>u[b]-u[a]||a-b) // 三层 LSTM：号码按概率从高到低
-  let it=0
-  function adam(){it++;const lt=LR*Math.sqrt(1-B2**it)/(1-B1**it);for(const p of P){const {w,g,m,v}=p;for(let i=0;i<w.length;i++){const gi=g[i],mi=B1*m[i]+(1-B1)*gi,vi=B2*v[i]+(1-B2)*gi*gi;m[i]=mi;v[i]=vi;w[i]-=lt*mi/(Math.sqrt(vi)+EPS);g[i]=0}}} // Adam 一步（每批 1 个样本）
+  let b1t=1,b2t=1 // β1、β2 的 t 次方（逐步相乘，不用乘方函数）
+  function adam(){b1t*=B1;b2t*=B2;const lt=LR*Math.sqrt(1-b2t)/(1-b1t);for(const p of P){const {w,g,m,v}=p;for(let i=0;i<w.length;i++){const gi=g[i],mi=B1*m[i]+(1-B1)*gi,vi=B2*v[i]+(1-B2)*gi*gi;m[i]=mi;v[i]=vi;w[i]-=lt*mi/(Math.sqrt(vi)+EPS);g[i]=0}}} // Adam 一步（每批 1 个样本）
   const rows=seqs.map(d=>d.map(n=>n-1)).reverse(),N=rows.length,cut=Math.floor(N*.7) // 号码减 1 当类别；和原项目一样新的一期在前，前 70%（最近的开奖）训练、后 30%（更早的开奖）检验
   const samples=part=>{const out=[];for(let i=0;i<part.length-WIN-1;i++)out.push({x:[part[i+1],part[i+2],part[i+3]],y:part[i]});return out} // 样本：第 i 行是答案，后面 3 行（更早的 3 期，新的在前）是输入（和原项目的 create_data 一样）
   const train=samples(rows.slice(0,cut)),test=samples(rows.slice(cut)) // 训练样本、检验样本
@@ -126,22 +136,22 @@ function runNet(job){ // 在后台线程里训练一种球的模型（不卡页�
   })
 }
 const netCache={} // 这次打开页面后训练过的结果：彩种和最新一期 → 红球、蓝球的结果
-const NET_STORE="deep-net-v1" // 存在浏览器里的训练结果（每个彩种只留最新一期的）
+const NET_STORE="deep-net-v2" // 存在浏览器里的训练结果（每个彩种只留最新一期的；改了算法要把版本号加 1，旧结果就不用了）
 function loadStored(type,key){ // 读取存下的训练结果（同一期数据训练过就直接用，和原项目用存下的模型预测一样）
   try{const all=JSON.parse(localStorage.getItem(NET_STORE)||"{}"),hit=all[type];return hit&&hit.key===key?hit.result:null}catch(error){return null} // 读不到（无痕模式等）就重新训练
 }
 function saveStored(type,key,result){ // 存下训练结果（每个彩种只留最新一期）
   try{const all=JSON.parse(localStorage.getItem(NET_STORE)||"{}");all[type]={key,result};localStorage.setItem(NET_STORE,JSON.stringify(all))}catch(error){} // 存不了也不影响这次的结果
 }
-function freshSeed(){ // 每次训练的起点（和原项目一样不固定）
-  try{return crypto.getRandomValues(new Uint32Array(1))[0]}catch(error){return (Date.now()*2654435761)>>>0} // 浏览器的安全数；极老的浏览器用时间
+function seedOf(text){ // 训练起点：由彩种、最新期号、期数算出（FNV-1a 散列）；同一份开奖数据在哪都一样，开出新一期就变
+  let h=0x811c9dc5;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,0x01000193)}return h>>>0 // 32 位
 }
 function trainFor(type,draws,rule){ // 一种彩票的红球、蓝球模型（两个后台线程同时训练）；同一期数据只训练一次
   const key=`${type}|${draws[0][0]}|${draws.length}` // 彩种、最新期号、期数
   if(!netCache[key]){const stored=loadStored(type,key) // 这期数据训练过就直接用
     if(stored) netCache[key]=Promise.resolve(stored)
     else{const seq=col=>draws.map(d=>d[col]).reverse() // 每期的号码，从早到晚
-      netCache[key]=Promise.all([runNet({seqs:seq(2),kind:"crf",S:rule.red[0],C:rule.red[1],seed:freshSeed()}),runNet({seqs:seq(3),kind:rule.blue[0]>1?"crf":"lstm3",S:rule.blue[0],C:rule.blue[1],seed:freshSeed()})]) // 红球 LSTM + CRF；蓝球一个号用三层 LSTM，两个号用 LSTM + CRF
+      netCache[key]=Promise.all([runNet({seqs:seq(2),kind:"crf",S:rule.red[0],C:rule.red[1],seed:seedOf(key+"|红球")}),runNet({seqs:seq(3),kind:rule.blue[0]>1?"crf":"lstm3",S:rule.blue[0],C:rule.blue[1],seed:seedOf(key+"|蓝球")})]) // 红球 LSTM + CRF；蓝球一个号用三层 LSTM，两个号用 LSTM + CRF
       netCache[key].then(result=>saveStored(type,key,result),()=>{delete netCache[key]})}} // 训练完存起来；出错时下次重算
   return netCache[key]
 }
