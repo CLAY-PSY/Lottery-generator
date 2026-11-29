@@ -204,7 +204,7 @@ async function generateDeep(){ // 深度思考：思考过程在下面的结果�
     await write("数据",`共 ${fmt(T)} 期（${draws[T-1][1]} 至 ${latest[1]}），最新第 ${latest[0]} 期：红 ${nums(latest[2])}，蓝 ${nums(latest[3])}。下一期预计 ${next.getUTCMonth()+1} 月 ${next.getUTCDate()} 日（${WEEKDAYS[next.getUTCDay()]}）开奖。`)
     await write("第一步｜整理样本",`每次拿连续 3 期的号码（新的一期在前）去推下一期。最近 ${fmt(cut)} 期整理出 ${fmt(cut-4)} 组训练样本，更早的 ${fmt(T-cut)} 期整理出 ${fmt(T-cut-4)} 组检验样本。`)
     await write("第二步｜搭建模型",`红球：每个位置先用 LSTM 记住最近 3 期的走势，再把 ${kr} 个位置连成一串，用 CRF 学号码之间的搭配规律。蓝球：${blueOne?"三层 LSTM 看最近 3 期的变化，算出每个号的概率":`同样用 LSTM + CRF，把 ${kb} 个号连起来看`}。两个模型共约 ${(nParams/1e4).toFixed(1)} 万个参数。`)
-    await write("第三步｜训练模型",`从最新一期往前，每组训练样本用 Adam（学习率 0.001）修正一次参数，全部训练样本学一遍。`)
+    await write("第三步｜训练模型","从最新一期往前，每组训练样本用 Adam 修正一次参数，全部训练样本学一遍。")
     const [R,B]=await job // 等训练完（不显示进度）
     const reds=[...R.pred].sort((a,b)=>a-b),blues=[...B.pred].sort((a,b)=>a-b) // 模型给出的红球、蓝球（原样，按从小到大显示）
     const expR=kr*kr/Mr,expB=kb*kb/Mb // 理论上每期平均有几个号出现在开奖号里
