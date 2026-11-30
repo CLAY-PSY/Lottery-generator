@@ -26,9 +26,6 @@ async function loadHistory(type){ // 读取开奖历史（data/ssq.json、data/d
     throw error // 一次都没读到过
   }
 }
-function gapBucket(g){ // 当前遗漏分档（朴素贝叶斯用）：0、1～2、3～5、6～10、11～20、21 期以上
-  return g===0?0:g<=2?1:g<=5?2:g<=10?3:g<=20?4:5 // 六档
-}
 function lottoNet(job){ // 一种球的模型：按时间顺序逐期先预测、再学习全部开奖，最后预测下一期（在后台线程里运行，不能用外面的变量）
   const {seqs,kind,S,C,seed}=job // 每期这种球的号码（从早到晚，从小到大）、模型（crf：LSTM + CRF；lstm3：三层 LSTM）、每期几个号、号码总数、这次训练的种子
   const E=32,H=32,G=4*H,WIN=3,LR=.001,B1=.9,B2=.999,EPS=1e-8 // 嵌入 32 维、LSTM 32 维、四个门、窗口 3 期、Adam 的参数（和原项目一样）
@@ -190,8 +187,10 @@ async function generateDeep(){ // 深度思考：思考过程在下面的结果�
   const nums=v=>v.map(pad2).join(" ") // 号码列表的写法
   const fmt=x=>x.toLocaleString("en-US") // 千位逗号
   const pct1=x=>`${(x*100).toFixed(1)}%` // 一位小数的百分比
+  let loaded=false // 开奖历史读到没有（出错时据此提示：读取失败还是计算出错）
   try{ // 尝试
     const data=await loadHistory(type),draws=data.draws,latest=draws[0],T=draws.length // 读取全部开奖记录（新的在前）、最新一期、期数
+    loaded=true // 读到了
     const [kr,Mr]=rule.red,[kb,Mb]=rule.blue // 红球、蓝球的个数和范围
     const next=new Date(nextDrawDate(latest[1],rule.drawDays)+"T00:00:00Z") // 下一期预计的开奖日期
     const job=trainFor(type,draws,rule) // 开始训练（后台线程，和下面写字同时进行）
@@ -224,7 +223,7 @@ async function generateDeep(){ // 深度思考：思考过程在下面的结果�
     const p=document.createElement("div") // 提示
     p.className="deep-p" // 样式
     p.style.alignSelf="stretch" // 占满宽度
-    p.textContent="读取开奖历史失败，请联网后重试" // 提示内容
+    p.textContent=loaded?"深度思考出错，请再试一次":"读取开奖历史失败，请联网后重试" // 提示内容：计算出错，还是没读到开奖历史
     resultInner.appendChild(p) // 显示
   }finally{ // 无论成败
     isRolling=false // 标记为生成结束
