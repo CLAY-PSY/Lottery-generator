@@ -205,11 +205,11 @@ async function generateDeep(){ // 深度思考：思考过程在下面的结果�
     await write("第二步｜搭建模型",`红球：每个位置先用 LSTM 记住最近 3 期的走势，再把 ${kr} 个位置连成一串，用 CRF 学号码之间的搭配规律。蓝球：${blueOne?"三层 LSTM 看最近 3 期的变化，算出每个号的概率":`同样用 LSTM + CRF，把 ${kb} 个号连起来看`}。两个模型共约 ${(nParams/1e4).toFixed(1)} 万个参数。`)
     await write("第三步｜训练模型","从最新一期往前，每组训练样本用 Adam 修正一次参数，全部训练样本学一遍。")
     const [R,B]=await job // 等训练完（不显示进度）
-    const reds=[...R.pred].sort((a,b)=>a-b),blues=[...B.pred].sort((a,b)=>a-b) // 模型给出的红球、蓝球（原样，按从小到大显示）
+    const reds=[...R.pred],blues=[...B.pred] // 模型给出的红球、蓝球：和原项目一样按模型输出的顺序原样给出，不另外排序
     const expR=kr*kr/Mr,expB=kb*kb/Mb // 理论上每期平均有几个号出现在开奖号里
     await write("第四步｜检验成绩",`训练时红球的误差从开始的 ${R.lossFirst.toFixed(1)} 降到 ${R.lossLast.toFixed(1)}。用没学过的 ${fmt(R.testN)} 组样本检验：红球按位置猜中 ${pct1(R.posRate)}，平均每期 ${R.hitPer.toFixed(2)} 个号出现在开奖号里（理论 ${expR.toFixed(2)} 个）；蓝球${blueOne?`猜中 ${pct1(B.posRate)}（理论 ${pct1(1/Mb)}）`:`按位置猜中 ${pct1(B.posRate)}，平均每期 ${B.hitPer.toFixed(2)} 个（理论 ${expB.toFixed(2)} 个）`}。`)
     await write("第五步｜预测下一期",`把最近 3 期交给模型：红球用维特比算法找整体得分最高的一组，红 ${nums(reds)}；蓝球${blueOne?"取概率最高的号":"同样取整体得分最高的一组"}，蓝 ${nums(blues)}。`)
-    const okNums=(v,[n,max])=>v.length===n&&v.every((y,i)=>y>=1&&y<=max&&(!i||y>v[i-1])) // 个数、范围、从小到大不重复
+    const okNums=(v,[n,max])=>v.length===n&&new Set(v).size===n&&v.every(y=>Number.isInteger(y)&&y>=1&&y<=max) // 个数、范围、没有重复
     const ok=okNums(reds,rule.red)&&okNums(blues,rule.blue) // 自我检查
     await write("第六步｜自我检查",ok?"号码个数和范围正确，全部通过。":"有一项没通过，请再试一次。")
     title.textContent="已深度思考" // 标题改成已完成（不显示用时）
