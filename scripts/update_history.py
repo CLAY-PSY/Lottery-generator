@@ -5,6 +5,7 @@
 # 任何一项不通过就报错退出，不写入。
 # 只用 Python 标准库，GitHub Actions 全天每 5 分钟运行一次。
 # 退出码：0 成功（有没有新数据都算）；75 暂时连不上数据源，下一轮再试；1 校验不通过或数据太久没更新
+import http.client  # 读到一半断开等网络错误的类型
 import json  # 读写 JSON
 import re  # 解析 XML 的每一行
 import sys  # 退出码
@@ -36,7 +37,7 @@ def fetch(url, tries=3):  # 下载并按 UTF-8 解码；网络偶尔断开时等
         try:  # 尝试下载
             with urllib.request.urlopen(url, timeout=30) as resp:  # 最多等 30 秒（正常一两秒就下载完）
                 return resp.read().decode("utf-8")  # XML 是 UTF-8
-        except OSError as error:  # 连接被重置、超时、服务器出错等网络问题
+        except (OSError, http.client.HTTPException) as error:  # 连接被重置、超时、服务器出错、读到一半断开等网络问题
             if attempt == tries:  # 最后一次也失败
                 raise TempFail(f"连不上 {url}（{error}）") from error  # 当作暂时的问题，交给调用方处理
             time.sleep(5 * attempt)  # 等 5 秒、10 秒再试

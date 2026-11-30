@@ -140,8 +140,8 @@ const liquidBackdrop=(function(){ // 液态背景模块（含 2D 兜底画法）
     width=backdrop.clientWidth // 新的宽度
     height=backdrop.clientHeight // 新的高度
     if(canvas&&active){ // 兜底画法在运行时
-      canvas.width=Math.max(1,Math.ceil(width/FALLBACK_SCALE)) // 画布宽度：缩小 6 倍，至少 1（尺寸为 0 时 createImageData 会报错）
-      canvas.height=Math.max(1,Math.ceil(height/FALLBACK_SCALE)) // 画布高度：缩小 6 倍，至少 1
+      canvas.width=Math.max(1,Math.ceil(width/FALLBACK_SCALE)) // 画布宽度：缩小 7 倍（FALLBACK_SCALE），至少 1（尺寸为 0 时 createImageData 会报错）
+      canvas.height=Math.max(1,Math.ceil(height/FALLBACK_SCALE)) // 画布高度：缩小 7 倍，至少 1
       image=ctx.createImageData(canvas.width,canvas.height) // 新建同尺寸的像素数据
       drawFallback() // 立即重画
     }
@@ -406,7 +406,7 @@ void main(){ // 每个屏幕像素
     liquidBackdrop.readTheme() // 先让液态背景模块重新读取颜色
     const sp=liquidBackdrop.spec() // 取液体参数
     gl.useProgram(field.prog) // 切换到液体程序
-    gl.uniform4f(field.u.uShape,sp.shape[0]/Math.min(sizeW,sizeH),sp.shape[1],sp.shape[2],sp.shape[3]) // 形状参数：坐标缩放按屏幕短边换算
+    gl.uniform4f(field.u.uShape,sp.shape[0]/Math.max(1,Math.min(sizeW,sizeH)),sp.shape[1],sp.shape[2],sp.shape[3]) // 形状参数：坐标缩放按屏幕短边换算
     gl.uniform2fv(field.u.uWarp,sp.warp) // 扭曲的幅度和频率
     for(let k=0;k<LIQUID_COUNT;k++){ // 每种颜色条纹：方向和饱和度不常变，记在 tintBuf 里，相位逐帧填入
       tintBuf[k*4]=sp.tintDir[k*2] // 方向 x
