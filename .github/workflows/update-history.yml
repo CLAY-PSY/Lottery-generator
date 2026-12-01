@@ -1,59 +1,84 @@
-# 全天 24 小时每 5 分钟自动更新开奖历史（网页“深度思考”用）：抓取最新开奖并校验，有新数据就提交到 main，再启动“发布网页”工作流（static.yml）
+# 全天 24 小时每 5 分钟更新开奖历史（网页“深度思考”用）：抓取最新开奖并校验，有新数据就提交到 main，再启动“发布网页”工作流（static.yml）
 name: 更新开奖历史  # 工作流名称
 on:  # 触发条件
-  # 全天不间断：每小时的第 2、7、12……57 分钟各运行一次（北京时间），一天 288 次；5 分钟是 GitHub 定时允许的最短间隔。
-  # 双色球 21:15、大乐透 21:25 开奖，500.com 一般十几分钟后更新；不管它什么时候更新、GitHub 的定时任务延迟多久，下一轮都会补上。
-  # 没有新开奖时只是检查一遍，不提交、不发布；避开整点（GitHub 整点最忙，定时任务容易延迟）
-  # GitHub 的定时任务常常推迟几个小时：开奖日 17:45～23:30 之间的那次运行会守候到开奖后（每 2 分钟抓一次，最多到 23:30），抓到马上提交和发布
-  schedule:  # 定时
-    - cron: "2,7,12,17,22,27,32,37,42,47,52,57 * * * *"  # 每 5 分钟
-      timezone: "Asia/Shanghai"  # 按北京时间（中国没有夏令时，全年一致）；不写时默认是 UTC
-  workflow_dispatch:  # 也可以在 Actions 页面手动运行
+  # GitHub 的定时任务常常推迟好几个小时，靠它“每 5 分钟”根本做不到，所以改成接力：
+  #   每次运行在里面每 5 分钟抓一次，连续跑 5 小时 45 分（GitHub 每次运行最长 6 小时），结束前自己启动下一次运行，一直接下去。
+  # 定时任务只当保险，每小时一次：接力万一断了，由它重新接上；接力还在跑时，它等几分钟确认后直接结束。
+  # 仓库是公开的，GitHub 自带的运行机对公开仓库免费
+  schedule:  # 定时（保险）
+    - cron: "23 * * * *"  # 每小时第 23 分（避开整点，GitHub 整点最忙）
+      timezone: "Asia/Shanghai"  # 按北京时间（中国没有夏令时，全年一致）
+  workflow_dispatch:  # 接力时由上一次运行启动；也可以在 Actions 页面手动运行
 permissions:  # 权限
   contents: write  # 提交更新后的数据
-  actions: write  # 启动“发布网页”工作流（static.yml）
-concurrency:  # 同一时间只跑一个
-  group: update-history  # 分组名
-  cancel-in-progress: false  # 不取消正在跑的
+  actions: write  # 启动“发布网页”和下一次接力，查询正在跑的运行
 jobs:  # 任务
   update:  # 更新任务
     # 只在 Lottery-generator 里运行：Lottery-source-code 是它的完整镜像（同一份提交记录），
     # 两边都跑会各自提交一次新数据，提交记录分叉后就没法直接同步；镜像仓库的数据靠同步过去（比较时不区分大小写）
     if: github.repository == 'CLAY-PSY/Lottery-generator'
     runs-on: ubuntu-latest  # 运行环境
-    timeout-minutes: 360  # 开奖日傍晚的运行会守候到开奖后，最长约 5 小时 45 分（GitHub 上限 6 小时）；平时一两分钟就结束
+    timeout-minutes: 358  # 循环 345 分钟，加上开头等待和收尾，留在 GitHub 的 6 小时上限以内
+    env:  # 环境变量
+      GH_TOKEN: ${{ github.token }}  # 调用 GitHub API 用的令牌
+      REPO: ${{ github.repository }}  # 仓库名
     steps:  # 步骤
+      - name: 接力检查  # 已经有更早的一次运行在跑（接力正在进行），这次就不跑，免得两条接力同时抓
+        id: guard  # 供后面的步骤判断
+        run: |  # 多行脚本
+          for i in $(seq 1 16); do  # 最多等 4 分钟：上一棒刚启动这一次、自己还在收尾时，等它结束
+            n=0  # 比这次更早、还没结束的运行有几个
+            for st in in_progress queued; do  # 正在跑的、排队的
+              c=$(gh api "repos/$REPO/actions/workflows/update-history.yml/runs?status=$st&per_page=50" --jq "[.workflow_runs[]|select(.id < ${{ github.run_id }})]|length") || c=0  # 编号比这次小的（查询失败当作没有：万一多出一条接力，下次交接时会自动只剩一条）
+              n=$((n+c))  # 累加
+            done
+            if [ "$n" = 0 ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "接上接力，开始抓取"; exit 0; fi  # 没有更早的运行：这次接力
+            sleep 15  # 15 秒后再看
+          done
+          echo "已经有更早的运行在接力，这次不用跑"  # 正常结束（不算失败）
       - uses: actions/checkout@v4  # 取出仓库代码
-      - name: 抓取并校验开奖历史  # 运行更新脚本（只用 Python 标准库，系统自带 Python 3）
-        # 校验不通过会报错退出，不会写入坏数据；暂时连不上 500.com（退出码 75）只给出提醒、这一轮跳过，
-        # 免得一天跑 288 次时短暂断网就连发失败通知；数据超过 4 天没更新时脚本会直接报失败
-        run: |  # 多行脚本
-          code=0; python3 scripts/update_history.py --wait || code=$?  # 运行并记下退出码（开奖日傍晚会守候到开奖后）
-          if [ "$code" = 75 ]; then echo "::warning::暂时连不上 500.com，这一轮跳过，5 分钟后再试"; exit 0; fi  # 暂时的问题
-          exit "$code"  # 0 成功；其他非零是真的失败
-      - name: 有新数据就提交  # 提交并推送
-        id: commit  # 供下一步判断
-        run: |  # 多行脚本
-          if git diff --quiet -- web/data; then echo "没有新开奖"; exit 0; fi  # 数据没变就结束
-          git config user.name "github-actions[bot]"  # 提交者名字
-          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"  # 提交者邮箱
-          git add web/data  # 加入数据文件
-          git commit -m "更新开奖历史 $(TZ=Asia/Shanghai date +%F)"  # 提交说明带上日期
-          git pull --rebase origin main  # 先接上 main 最新的提交（期间可能刚合并了 PR），免得推送被拒；数据提交只改 web/data，不会冲突
-          git push origin HEAD:main  # 推送到 main
-          echo "pushed=true" >> "$GITHUB_OUTPUT"  # 记下已推送
+        if: steps.guard.outputs.run == 'true'
       - name: 检查网站上的数据是不是最新的  # 上次发布如果失败（GitHub Pages 偶尔出错），网站会一直停在旧数据，这里发现了就重新发布
-        id: live  # 供下一步判断
-        if: steps.commit.outputs.pushed != 'true'  # 刚推送了新数据的话下一步一定会发布，不用检查
+        if: steps.guard.outputs.run == 'true'
         run: |  # 多行脚本
           owner=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')  # 网址里的用户名是小写
           for f in web/data/*.json; do  # 每个开奖数据文件
             url="https://$owner.github.io/${{ github.event.repository.name }}/data/$(basename "$f")?v=${{ github.run_id }}"  # 网站上的同一个文件（加参数，绕过缓存）
-            if ! curl -fsS --retry 3 -o live.json "$url" || ! cmp -s live.json "$f"; then echo "::warning::网站上的 $(basename "$f") 不是最新的，重新发布"; echo "stale=true" >> "$GITHUB_OUTPUT"; exit 0; fi  # 先下载再比较；不一样（或取不到）就要重新发布
+            if ! curl -fsS --retry 3 -o live.json "$url" || ! cmp -s live.json "$f"; then  # 下载不到或者不一样
+              echo "::warning::网站上的 $(basename "$f") 不是最新的，重新发布"  # 提醒
+              gh workflow run static.yml --ref main --repo "$REPO"  # 启动发布
+              exit 0  # 发布一次就够了
+            fi
           done
           echo "网站数据是最新的"
-      - name: 发布网页  # 网页由 static.yml 用 Actions 发布；机器人（GITHUB_TOKEN）推送的提交不会触发其他工作流，这里手动启动它（GitHub 允许这样启动）
-        if: steps.commit.outputs.pushed == 'true' || steps.live.outputs.stale == 'true'  # 推送了新数据，或者网站上的数据落后了
-        env:  # 环境变量
-          GH_TOKEN: ${{ github.token }}  # 调用 GitHub API 用的令牌（需要 actions: write）
-        run: gh workflow run static.yml --ref main --repo "${{ github.repository }}"  # 启动失败时这次运行会显示失败，方便发现（数据已经提交，不受影响）
+      - name: 每 5 分钟抓一次，连续 5 小时 45 分  # 有新开奖就提交并启动发布
+        id: loop  # 供最后一步判断
+        if: steps.guard.outputs.run == 'true'
+        run: |  # 多行脚本
+          git config user.name "github-actions[bot]"  # 提交者名字
+          git config user.email "41898299+github-actions[bot]@users.noreply.github.com"  # 提交者邮箱
+          end=$((SECONDS+345*60))  # 这次运行抓到什么时候
+          last=0  # 最后一轮的结果
+          while :; do  # 每 5 分钟一轮
+            git pull -q --rebase origin main || echo "::warning::拉取 main 失败，用当前版本继续"  # 先接上 main 最新的提交（期间可能合并了 PR）
+            code=0; python3 scripts/update_history.py || code=$?; last=$code  # 抓取、校验、写入（只用 Python 标准库，系统自带 Python 3）
+            if [ "$code" = 75 ]; then echo "::warning::暂时连不上 500.com，5 分钟后再试"  # 暂时的问题
+            elif [ "$code" != 0 ]; then echo "::error::更新开奖历史失败（退出码 $code），5 分钟后再试"; fi  # 校验不通过、数据太久没更新等
+            if ! git diff --quiet -- web/data; then  # 有新开奖
+              git add web/data  # 加入数据文件
+              git commit -q -m "更新开奖历史 $(TZ=Asia/Shanghai date +%F)"  # 提交说明带上日期
+              if git pull -q --rebase origin main && git push -q origin HEAD:main; then  # 接上最新的 main 再推送（数据提交只改 web/data，不会冲突）
+                gh workflow run static.yml --ref main --repo "$REPO" && echo "有新开奖：已提交，并启动发布网页"  # 机器人推送的提交不会触发其他工作流，手动启动发布
+              else  # 推送失败
+                echo "::warning::推送失败，下一轮重新抓取再推"  # 提醒
+                git rebase --abort 2>/dev/null || true; git fetch -q origin main || true; git reset -q --hard origin/main  # 回到 main，下一轮重来（工作流的 shell 遇错即停，这里的失败要忽略）
+              fi
+            fi
+            if [ $SECONDS -ge $end ]; then break; fi  # 时间到了
+            sleep 300  # 5 分钟后再抓
+          done
+          echo "done=true" >> "$GITHUB_OUTPUT"  # 循环正常跑完，可以接力
+          [ "$last" = 0 ] || [ "$last" = 75 ]  # 最后一轮真的失败，这次运行才标成失败（方便发现）
+      - name: 接力：启动下一次运行  # 循环跑完才接力；中途意外中断的，由每小时的定时任务接上，不会反复快速重启
+        if: always() && steps.loop.outputs.done == 'true'
+        run: gh workflow run update-history.yml --ref main --repo "$REPO"  # 启动下一次（GitHub 允许用自带令牌这样启动）
