@@ -1,6 +1,6 @@
 // 离线缓存：从主屏幕打开时，没有网络也能用
 // 页面、样式、脚本、开奖历史优先联网取最新版（有更新时自动用上），断网时才用缓存；图标、图片和清单优先用缓存
-const CACHE="lottery-v8" // 缓存名称：缓存的文件有变化时把版本号加 1，旧缓存会被清掉（v2 加入开奖历史，v3 加入开屏图片，v4 换新图标，v5 应用改名“幸运选号”，v8 样式和脚本拆成单独的文件；v6、v7 用过，跳过）
+const CACHE="lottery-v9" // 缓存名称：缓存的文件有变化时把版本号加 1，旧缓存会被清掉（v2 加入开奖历史，v3 加入开屏图片，v4 换新图标，v5 应用改名“幸运选号”，v8 样式和脚本拆成单独的文件，v9 加入深度思考结果；v6、v7 用过，跳过）
 const FILES=[ // 安装时预先缓存的文件
   "./", // 首页
   "./index.html", // 页面本身
@@ -32,7 +32,9 @@ const FILES=[ // 安装时预先缓存的文件
   "./icons/favicon-32.png?v=2", // 标签页图标
   "./images/splash.jpg", // 开屏图片
   "./data/ssq.json", // 双色球开奖历史（深度思考用）
-  "./data/dlt.json" // 大乐透开奖历史
+  "./data/dlt.json", // 大乐透开奖历史
+  "./data/deep-ssq.json", // 双色球深度思考结果（服务器算好）
+  "./data/deep-dlt.json" // 大乐透深度思考结果
 ]
 self.addEventListener("install",event=>{ // 安装时
   event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES)).then(()=>self.skipWaiting())) // 缓存全部文件，然后立即启用新版本
