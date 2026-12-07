@@ -1,6 +1,7 @@
 // 深度思考：读取服务器上算好的结果（data/deep-ssq.json、deep-dlt.json），把思考过程逐段写出来，再给出一注
-// 计算在 GitHub Actions 里离线完成（scripts/deep_think.py）：特征工程 → 逻辑回归和梯度提升树（LightGBM）→ 时间序列交叉验证 → 按验证成绩融合 → 预测下一期。
-// 手机上不再训练模型：同一份开奖数据，所有设备看到的结果完全一样，打开就能看；开出新一期后，工作流把开奖数据和深度思考结果一起更新
+// 计算在 GitHub Actions 里完成（scripts/deep_think.py）：用 TensorFlow 训练神经网络，红球 LSTM + CRF，蓝球三层 LSTM（双色球）或 LSTM + CRF（大乐透）；
+// 最近 70% 的开奖训练、更早的 30% 检验，再输入最近 3 期预测下一期。
+// 手机上不训练模型：同一份开奖数据，所有设备看到的结果完全一样，打开就能看；开出新一期后，工作流把开奖数据和深度思考结果一起更新
 const WEEKDAYS=["周日","周一","周二","周三","周四","周五","周六"] // 星期的写法（getUTCDay 的 0～6）
 const jsonCache={} // 上次读到的文件：路径 → 内容（联网失败时用）
 async function loadJSON(path){ // 读取一个数据文件：每次都向服务器确认最新版本，联网失败时用上次读到的
@@ -64,30 +65,28 @@ async function generateDeep(){ // 深度思考：思考过程在下面的结果�
   const nums=v=>v.map(pad2).join(" ") // 号码列表的写法
   const fmt=x=>x.toLocaleString("en-US") // 千位逗号
   const pct=x=>`${(x*100).toFixed(1)}%` // 一位小数的百分比
-  const sorted=v=>[...v].sort((a,b)=>a-b) // 从小到大
-  const weights=w=>`逻辑回归 ${Math.round(w.lr*100)}%、梯度提升树 ${Math.round(w.gbm*100)}%、均匀基准 ${Math.round(w.base*100)}%` // 融合权重的写法
-  const probs=b=>{const lo=Math.min(...b.prob),hi=Math.max(...b.prob);return b.pick.length===1?`开出概率 ${pct(hi)}`:hi-lo<.0005?`各号概率都在 ${pct(hi)} 左右，按模型分数取前 ${b.pick.length} 个`:`开出概率 ${pct(lo)}～${pct(hi)}`} // 选出号码的概率
   let loaded=false,stale=false // 读到没有、结果是不是还没跟上最新一期
   try{ // 尝试
     const [data,deep]=await Promise.all([loadHistory(type),loadJSON(`data/deep-${type}.json`)]) // 开奖历史、服务器算好的深度思考结果
     loaded=true // 读到了
     if(deep.latest!==data.draws[0][0]||deep.count!==data.draws.length){stale=true;throw new Error("深度思考结果还没跟上最新一期")} // 开奖数据已经更新、结果还在计算
-    const R=deep.red,B=deep.blue,[kr]=rule.red // 红球、蓝球的结果，红球个数
-    const reds=sorted(R.pick),blues=sorted(B.pick) // 选出的号码（从小到大显示）
+    const R=deep.red,B=deep.blue,[kr,mr]=rule.red,[kb,mb]=rule.blue,blueOne=kb===1 // 红球、蓝球的结果，个数和范围，蓝球是不是只有一个号
+    const T=deep.count,cut=deep.trainDraws // 总期数、训练用的期数
     const next=new Date(deep.next+"T00:00:00Z") // 下一期预计的开奖日期
-    await write("思路",`为${deep.name}选 1 注：把全部 ${fmt(deep.count)} 期开奖整理成“每一期 × 每个号码”的样本，用逻辑回归和梯度提升树两种模型算出每个号码下一期开出的概率；按时间顺序做交叉验证，按验证成绩给模型定权重，取概率最高的号。`)
-    await write("数据",`共 ${fmt(deep.count)} 期（${deep.first} 至 ${deep.last}），最新第 ${deep.latest} 期：红 ${nums(deep.latestDraw.red)}，蓝 ${nums(deep.latestDraw.blue)}。下一期预计 ${next.getUTCMonth()+1} 月 ${next.getUTCDate()} 日（${WEEKDAYS[next.getUTCDay()]}）开奖。`)
-    await write("第一步｜特征工程",`每个号码每期算 ${deep.features} 项特征：近 5～100 期和全部历史的出现率、当前遗漏、平均遗漏、欲出几率、指数平滑、上期是否开出、邻号、马尔可夫转移概率、和上期号码的关联、奇偶大小区间和同组热度，都只用当期之前的开奖；红球 ${fmt(R.rows)} 行、蓝球 ${fmt(B.rows)} 行样本。`)
-    await write("第二步｜训练模型",`逻辑回归（L2 正则）和梯度提升树（LightGBM，每棵树不超过 4 层，红球 ${R.trees} 棵、蓝球 ${B.trees} 棵，树数由提前停止决定），都输出每个号码开出的概率。`)
-    await write("第三步｜交叉验证",`最近 ${fmt(deep.folds*deep.foldSize)} 期按时间分 ${deep.folds} 折，每折只用之前的开奖训练、预测之后 ${deep.foldSize} 期。红球对数损失：逻辑回归 ${R.logloss.lr.toFixed(4)}、梯度提升树 ${R.logloss.gbm.toFixed(4)}、均匀基准 ${R.logloss.base.toFixed(4)}（越小越好）；取概率最高的 ${kr} 个，平均每期中 ${R.hits.blend.toFixed(2)} 个（理论 ${R.hits.theory.toFixed(2)} 个）。`)
-    await write("第四步｜模型融合",`按验证的对数损失找最优权重。红球：${weights(R.weights)}；蓝球：${weights(B.weights)}。${R.top.length?`最有用的特征是「${R.top.slice(0,2).join("」「")}」。`:""}`)
-    await write("第五步｜预测下一期",`用全部开奖重新训练，算出下一期每个号码的概率：红 ${nums(reds)}（${probs(R)}）；蓝 ${nums(blues)}（${probs(B)}）。`)
-    const okNums=(v,[n,max])=>v.length===n&&new Set(v).size===n&&v.every(y=>Number.isInteger(y)&&y>=1&&y<=max) // 个数、范围、没有重复
-    const ok=okNums(reds,rule.red)&&okNums(blues,rule.blue) // 自我检查
+    await write("思路",`为${rule.name}选 1 注：用神经网络模型学习最近 70% 的开奖，红球用 LSTM + CRF 把 ${kr} 个号当成一组一起看，蓝球用${blueOne?"三层 LSTM":"同样的 LSTM + CRF"}；再用更早的 30% 检验成绩，最后预测下一期。`)
+    await write("数据",`共 ${fmt(T)} 期（${deep.first} 至 ${deep.last}），最新第 ${deep.latest} 期：红 ${nums(deep.latestDraw.red)}，蓝 ${nums(deep.latestDraw.blue)}。下一期预计 ${next.getUTCMonth()+1} 月 ${next.getUTCDate()} 日（${WEEKDAYS[next.getUTCDay()]}）开奖。`)
+    await write("第一步｜整理样本",`每次拿连续 3 期的号码（新的一期在前）去推下一期。最近 ${fmt(cut)} 期整理出 ${fmt(R.train)} 组训练样本，更早的 ${fmt(T-cut)} 期整理出 ${fmt(R.test)} 组检验样本。`)
+    await write("第二步｜搭建模型",`红球：每个位置先用 LSTM 记住最近 3 期的走势，再把 ${kr} 个位置连成一串，用 CRF 学号码之间的搭配规律。蓝球：${blueOne?"三层 LSTM 看最近 3 期的变化，算出每个号的概率":`同样用 LSTM + CRF，把 ${kb} 个号连起来看`}。两个模型共约 ${((R.params+B.params)/1e4).toFixed(1)} 万个参数。`)
+    await write("第三步｜训练模型","从最新一期往前，每组训练样本用 Adam 修正一次参数，全部训练样本学一遍。")
+    await write("第四步｜检验成绩",`训练时红球的误差从开始的 ${R.lossFirst.toFixed(2)} 降到 ${R.lossLast.toFixed(2)}。用没学过的 ${fmt(R.test)} 组样本检验：红球按位置猜中 ${pct(R.posRate)}，平均每期 ${R.hitPer.toFixed(2)} 个号出现在开奖号里（理论 ${(kr*kr/mr).toFixed(2)} 个）；${blueOne?`蓝球猜中 ${pct(B.posRate)}（理论 ${pct(1/mb)}）`:`蓝球按位置猜中 ${pct(B.posRate)}，平均每期 ${B.hitPer.toFixed(2)} 个（理论 ${(kb*kb/mb).toFixed(2)} 个）`}。`)
+    await write("第五步｜预测下一期",`把最近 3 期交给模型：红球用维特比算法找整体得分最高的一组，红 ${nums(R.pred)}；蓝球${blueOne?"取概率最高的号":"同样取整体得分最高的一组"}，蓝 ${nums(B.pred)}。`)
+    const okNums=(v,[n,max])=>Array.isArray(v)&&v.length===n&&new Set(v).size===n&&v.every(y=>Number.isInteger(y)&&y>=1&&y<=max) // 个数、范围、没有重复
+    const ok=okNums(R.pred,rule.red)&&okNums(B.pred,rule.blue) // 自我检查
     await write("第六步｜自我检查",ok?"号码个数和范围正确，全部通过。":"有一项没通过，请再试一次。")
-    title.textContent="已深度思考" // 标题改成已完成（不显示用时）
+    title.textContent=ok?"已深度思考":"自我检查没通过" // 标题改成已完成（不显示用时）
     resultInner.classList.add("deep-done") // 想完了（思考过程留在窗口里，可以上下滑动回看）
-    showPick({red:reds,blue:blues}) // 中间的卡片填上这一注
+    if(ok) showPick({red:R.pred,blue:B.pred}) // 中间的卡片填上这一注（按模型输出的顺序）
+    else showPickGhosts(false) // 没通过：不给出无效的一注，恢复成空球
   }catch(error){ // 读取失败、结果还没跟上最新一期，或者其他错误
     console.warn("深度思考失败:",error) // 在控制台记录
     showPickGhosts(false) // 一注的位置恢复成空球
