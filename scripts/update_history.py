@@ -5,6 +5,7 @@
 # 任何一项不通过就报错退出，不写入。
 # 只用 Python 标准库；GitHub Actions 全天每 5 分钟运行一次（工作流里循环调用，一次只抓一轮）。
 # 退出码：0 成功（有没有新数据都算）；75 暂时连不上数据源，下一轮再试；1 校验不通过或数据太久没更新
+import gzip  # 解压压缩传输的内容
 import http.client  # 读到一半断开等网络错误的类型
 import json  # 读写 JSON
 import re  # 解析 XML 的每一行
@@ -31,13 +32,17 @@ class TempFail(Exception):  # 暂时连不上数据源（网络问题），这�
 STALE_DAYS = 4  # 两种彩票最长隔 3 天开一次奖；本地数据最新一期超过 4 天，说明漏了开奖、连不上的时间太长，要报错
 
 
-def fetch(url, tries=3):  # 下载并按 UTF-8 解码；网络偶尔断开时等一会儿再试，最多 3 次（连不上时一个彩种最多耗约 2 分钟，整轮赶在下一轮 5 分钟之前结束）
-    # 用 Python 默认的标识如实访问，不伪装成浏览器
+def fetch(url, tries=3):  # 下载并按 UTF-8 解码；网络偶尔断开时等一会儿再试，最多 3 次
+    # 用 Python 默认的标识如实访问，不伪装成浏览器；请求压缩传输（服务器支持时下载量小得多，从海外下载快很多）
+    request = urllib.request.Request(url, headers={"Accept-Encoding": "gzip"})  # 请求
     for attempt in range(1, tries + 1):  # 第几次
         try:  # 尝试下载
-            with urllib.request.urlopen(url, timeout=30) as resp:  # 最多等 30 秒（正常一两秒就下载完）
-                return resp.read().decode("utf-8")  # XML 是 UTF-8
-        except (OSError, http.client.HTTPException) as error:  # 连接被重置、超时、服务器出错、读到一半断开等网络问题
+            with urllib.request.urlopen(request, timeout=30) as resp:  # 每次读写最多等 30 秒
+                body = resp.read()  # 内容
+                if resp.headers.get("Content-Encoding", "").lower() == "gzip":  # 服务器压缩了
+                    body = gzip.decompress(body)  # 解压
+                return body.decode("utf-8")  # XML 是 UTF-8
+        except (OSError, EOFError, http.client.HTTPException) as error:  # 连接被重置、超时、服务器出错、读到一半断开、压缩内容不完整等网络问题
             if attempt == tries:  # 最后一次也失败
                 raise TempFail(f"连不上 {url}（{error}）") from error  # 当作暂时的问题，交给调用方处理
             time.sleep(5 * attempt)  # 等 5 秒、10 秒再试
@@ -99,7 +104,9 @@ def check_new(draws, old_rows, game):  # 新开奖的检查：开奖日、期号
 def main():  # 抓取、校验、写入
     beijing = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")  # 北京时间
     for key, game in GAMES.items():  # 每种彩票
+        started = time.monotonic()  # 开始下载的时间
         draws = parse(fetch(game["url"]), game)  # 抓取并解析
+        took = f"下载用了 {time.monotonic() - started:.0f} 秒"  # 下载用时（写进日志，方便查网络慢不慢）
         validate(draws, game)  # 校验，不通过就报错退出，不覆盖旧数据
         rows = [[d["issue"], d["date"], d["red"], d["blue"]] for d in draws]  # 紧凑格式：[期号, 日期, 红球, 蓝球]
         path = OUT / f"{key}.json"  # 输出文件
@@ -108,12 +115,14 @@ def main():  # 抓取、校验、写入
             assert rows[len(rows) - len(old["draws"]):] == old["draws"], f"{game['name']}的历史开奖和上次不一样（数据源改动了历史？）"  # 旧的期不能变
             check_new(draws, old["draws"], game)  # 检查新开的期
         if old and old["draws"] == rows:  # 没有新的开奖
-            print(f"{game['name']}：没有新数据（最新 {rows[0][0]} 期）")  # 提示
+            print(f"{game['name']}：没有新数据（最新 {rows[0][0]} 期，{took}）")  # 提示
             continue  # 不改文件
         data = {"game": key, "name": game["name"], "source": "500.com", "updated": beijing, "count": len(rows), "draws": rows}  # 新数据
         OUT.mkdir(exist_ok=True)  # 确保目录存在
-        path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 紧凑写入
-        print(f"{game['name']}：{len(rows)} 期，最新 {rows[0][0]} 期（{rows[0][1]}）")  # 提示
+        tmp = path.with_suffix(".tmp")  # 先写到临时文件
+        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 紧凑写入
+        tmp.replace(path)  # 再一次换上：写到一半被中断（例如超时）也不会留下半个文件
+        print(f"{game['name']}：{len(rows)} 期，最新 {rows[0][0]} 期（{rows[0][1]}，{took}）")  # 提示
 
 
 def stale_days():  # 本地数据最新一期离今天（北京时间）几天：取两种彩票里最旧的；没有数据时当作很久
