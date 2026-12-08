@@ -2,8 +2,9 @@
 name: 更新开奖历史  # 工作流名称
 on:  # 触发条件
   # GitHub 的定时任务常常推迟好几个小时，靠它“每 5 分钟”根本做不到，所以改成接力：
-  #   每次运行在里面每 5 分钟抓一次，连续跑 5 小时 45 分（GitHub 每次运行最长 6 小时），结束前自己启动下一次运行，一直接下去。
+  #   每次运行在里面每 5 分钟抓一次，连续跑约 5 个半小时（GitHub 每次运行最长 6 小时），结束前自己启动下一次运行，一直接下去。
   # 定时任务只当保险，每小时一次：接力万一断了，由它重新接上；接力还在跑时，它等几分钟确认后直接结束。
+  # 抓取 500.com 有时很慢（一轮要好几分钟），所以每一步都有时间上限，最后一轮留足余量，保证在 6 小时上限之前交棒
   # 仓库是公开的，GitHub 自带的运行机对公开仓库免费
   schedule:  # 定时（保险）
     - cron: "23 * * * *"  # 每小时第 23 分（避开整点，GitHub 整点最忙）
@@ -18,7 +19,7 @@ jobs:  # 任务
     # 两边都跑会各自提交一次新数据，提交记录分叉后就没法直接同步；镜像仓库的数据靠同步过去（比较时不区分大小写）
     if: github.repository == 'CLAY-PSY/Lottery-generator'
     runs-on: ubuntu-latest  # 运行环境
-    timeout-minutes: 358  # 循环 345 分钟，加上开头等待和收尾，留在 GitHub 的 6 小时上限以内
+    timeout-minutes: 358  # GitHub 每次运行最长 6 小时；循环在开始后第 325 分钟前开始最后一轮，最后一轮最多 26 分钟，留在上限以内
     env:  # 环境变量
       GH_TOKEN: ${{ github.token }}  # 调用 GitHub API 用的令牌
       REPO: ${{ github.repository }}  # 仓库名
@@ -26,6 +27,7 @@ jobs:  # 任务
       - name: 接力检查  # 已经有更早的一次运行在跑（接力正在进行），这次就不跑，免得两条接力同时抓
         id: guard  # 供后面的步骤判断
         run: |  # 多行脚本
+          echo "t0=$(date +%s)" >> "$GITHUB_ENV"  # 这次运行开始的时间（循环按它算什么时候收尾）
           for i in $(seq 1 16); do  # 最多等 4 分钟：上一棒刚启动这一次、自己还在收尾时，等它结束
             n=0  # 比这次更早、还没结束的运行有几个
             for st in in_progress queued; do  # 正在跑的、排队的
@@ -60,13 +62,13 @@ jobs:  # 任务
             fi
           done
           echo "网站数据是最新的"
-      - name: 每 5 分钟抓一次，连续 5 小时 45 分  # 有新开奖就提交并启动发布
+      - name: 每 5 分钟抓一次，连续约 5 个半小时  # 有新开奖就提交并启动发布
         id: loop  # 供最后一步判断
         if: steps.guard.outputs.run == 'true'
         run: |  # 多行脚本
           git config user.name "github-actions[bot]"  # 提交者名字
           git config user.email "41898299+github-actions[bot]@users.noreply.github.com"  # 提交者邮箱
-          end=$((SECONDS+345*60))  # 这次运行抓到什么时候
+          stop=$((t0+325*60))  # 这个时间以后不再开始新的一轮（最后一轮最多 26 分钟，赶在 6 小时上限前交棒）
           last=0  # 最后一轮的结果
           start=$(git rev-parse HEAD)  # 这次运行开始时的版本
           while :; do  # 每 5 分钟一轮
@@ -74,10 +76,12 @@ jobs:  # 任务
             if ! git diff --quiet "$start" HEAD -- .github/workflows/update-history.yml scripts/requirements.txt; then  # 工作流或依赖改了（合并了 PR）：这次运行装的环境是旧的
               echo "工作流或深度思考的依赖更新了，提前交给新版本的运行接力"; break  # 马上接力，新的运行按新版本安装和运行
             fi
-            code=0; python scripts/update_history.py || code=$?; last=$code  # 抓取、校验、写入（只用 Python 标准库）
-            if [ "$code" = 75 ]; then echo "::warning::暂时连不上 500.com，5 分钟后再试"  # 暂时的问题
+            code=0; timeout 600 python -u scripts/update_history.py || code=$?  # 抓取、校验、写入（只用 Python 标准库；最多 10 分钟）
+            if [ "$code" = 124 ]; then echo "::warning::抓取超过 10 分钟（网络太慢），5 分钟后再试"; code=75  # 当作暂时的问题
+            elif [ "$code" = 75 ]; then echo "::warning::暂时连不上 500.com，5 分钟后再试"  # 暂时的问题
             elif [ "$code" != 0 ]; then echo "::error::更新开奖历史失败（退出码 $code），5 分钟后再试"; fi  # 校验不通过、数据太久没更新等
-            dcode=0; python scripts/deep_think.py || dcode=$?  # 开奖数据或算法变了就重新训练模型、算出深度思考（约 1 分钟；都没变时一秒就结束）
+            last=$code  # 记下结果
+            dcode=0; timeout 900 python -u scripts/deep_think.py || dcode=$?  # 开奖数据或算法变了就重新训练模型、算出深度思考（约 1 分钟，最多 15 分钟；都没变时一秒就结束）
             if [ "$dcode" != 0 ]; then echo "::error::深度思考计算失败（退出码 $dcode），5 分钟后再试"; last=$dcode; fi  # 网页会提示“还在计算”，不会显示旧结果
             if [ -n "$(git status --porcelain -- web/data)" ]; then  # 开奖数据或深度思考结果有变化
               msg="更新深度思考结果"; if ! git diff --quiet -- web/data/ssq.json web/data/dlt.json; then msg="更新开奖历史 $(TZ=Asia/Shanghai date +%F)"; fi  # 有新开奖时提交说明带上日期
@@ -90,7 +94,7 @@ jobs:  # 任务
                 git rebase --abort 2>/dev/null || true; git fetch -q origin main || true; git reset -q --hard origin/main  # 回到 main，下一轮重来（工作流的 shell 遇错即停，这里的失败要忽略）
               fi
             fi
-            if [ $SECONDS -ge $end ]; then break; fi  # 时间到了
+            if [ $(( $(date +%s) + 300 )) -ge "$stop" ]; then break; fi  # 5 分钟后就到收尾时间了：这一轮是最后一轮
             sleep 300  # 5 分钟后再抓
           done
           echo "done=true" >> "$GITHUB_OUTPUT"  # 循环正常跑完，可以接力

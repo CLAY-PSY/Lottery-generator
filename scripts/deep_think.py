@@ -195,7 +195,9 @@ def run_game(key, version):  # 一种彩票：需要时重新计算，返回是�
         "computed": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),  # 计算时间（北京时间）
     }
     result["steps"], result["ok"] = think(game, result)  # 思考过程和自我检查也在云端写好
-    out.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 写入
+    tmp = out.with_suffix(".tmp")  # 先写到临时文件
+    tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 写入
+    tmp.replace(out)  # 再一次换上：写到一半被中断（例如超时）也不会留下半个文件
     print(f"{game['name']}：第 {draws[0][0]} 期之后的深度思考已算好：红 {red['pred']} 蓝 {blue['pred']}")  # 提示
     return True
 
