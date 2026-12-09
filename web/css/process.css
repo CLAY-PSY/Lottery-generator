@@ -110,6 +110,23 @@
   background:var(--text-sub); /* 变灰 */
   opacity:.45; /* 淡一点 */
 }
+/* 深度思考的五步：行高、间距固定，五步 + 五条进度条正好占满结果框的正文区（161px：5×19 + 5×4 + 5×3 + 4×7.5 = 160px）；
+   字号由脚本按屏幕宽度调（最长的一句也不换行），行高固定，字小了也一样占满 */
+.deep-log.steps { /* 五步的正文 */
+  line-height:19px; /* 每行固定 19px */
+}
+.deep-log.steps .deep-p { /* 每一步的话 */
+  margin:0 0 3px; /* 和下面的进度条隔 3px */
+}
+.deep-log.steps .deep-step { /* 小标题 */
+  margin-right:5px; /* 和后面的话隔 5px */
+}
+.deep-log.steps .deep-bar { /* 每一步下面的进度条 */
+  margin:0 0 7.5px; /* 和下一步隔 7.5px */
+}
+.deep-log.steps .deep-bar:last-child { /* 最后一条 */
+  margin-bottom:0; /* 下面不留空，不会多出一截要滚动 */
+}
 /* 一注卡片：表单和过程窗口之间单独一块玻璃卡片，只放选出的一注（随机选号、深度思考都是） */
 .pick-box { /* 一注卡片 */
   flex-shrink:0; /* 不被压缩 */

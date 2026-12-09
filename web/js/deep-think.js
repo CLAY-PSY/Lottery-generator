@@ -1,4 +1,5 @@
-// 深度思考：从云端获取开奖历史和算好的结果 → 核对两边对得上 → 给出结果，三步在结果框里各逐字打出一句话，前两步下面有进度条，号码直接出现在中间的卡片上
+// 深度思考：获取数据 → 核对数据 → 核对号码 → 读取预测 → 给出结果，五步在结果框里各逐字打出一句话，每步下面一条进度条，正好占满结果框；
+// 走完后号码直接出现在中间的卡片上
 // 训练和预测在 GitHub Actions 里云端完成（scripts/deep_think.py）：TensorFlow 神经网络，红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF。
 // 网页不做任何计算，只核对：云端结果是不是按最新一期算的、开奖号码对不对得上、号码个数和范围对不对：
 // 同一份开奖数据，所有设备看到的完全一样；开出新一期后，工作流把开奖数据和深度思考结果一起更新
@@ -42,10 +43,19 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
   const log=document.createElement("div") // 思考过程正文
   log.className="deep-log" // 样式
   log.id="deep-log" // 供标题行的 aria-controls 引用
+  log.classList.add("steps") // 五步 + 进度条的排版（行高、间距固定，正好占满结果框）
   resultInner.append(head,log) // 放进结果区
+  const probe=document.createElement("p") // 量一下最长的一句有多宽：屏幕窄时把字调小，每句都不换行
+  probe.className="deep-p" // 和正文一样的样式
+  probe.style.cssText="position:absolute;visibility:hidden;white-space:nowrap" // 不显示、不换行
+  probe.innerHTML='<b class="deep-step">第五步｜给出结果</b>号码个数和范围正确，全部通过。' // 最长的一句
+  log.appendChild(probe) // 放进去才量得出来
+  const room=log.clientWidth-parseFloat(getComputedStyle(log).paddingLeft)-2,need=probe.getBoundingClientRect().width // 一行能放多宽、最长的一句要多宽
+  probe.remove() // 量完拿掉
+  if(need>room) log.style.fontSize=`${Math.max(9.5,12.5*room/need).toFixed(2)}px` // 放不下：按比例把字调小（最小 9.5px）
   const {follow}=logScroller(log) // 有新内容时滚到最新一行（往上翻看时不拽回），并更新上下渐隐
   const wait=ms=>new Promise(resolve=>setTimeout(resolve,quick?0:Math.max(0,ms))) // 停一下（减弱动态效果时不停）
-  const line=(label,text)=>new Promise(resolve=>{ // 显示一步：开头是加粗的小标题，后面一句话一个字一个字打出来（每秒约 25 个字）
+  const line=(label,text)=>new Promise(resolve=>{ // 显示一步：开头是加粗的小标题，后面一句话一个字一个字打出来（每秒约 30 个字）
     const p=document.createElement("p") // 一段
     p.className="deep-p" // 样式
     const b=document.createElement("b") // 小标题
@@ -57,10 +67,10 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
     if(quick){body.textContent=text;follow();resolve();return} // 减弱动态效果：整句出现
     const start=performance.now() // 开始打字的时间
     const step=now=>{ // 每一帧
-      const shown=Math.min(text.length,Math.floor((now-start)/40)+1) // 每 40 毫秒多一个字
+      const shown=Math.min(text.length,Math.floor((now-start)/33)+1) // 每 33 毫秒多一个字
       body.textContent=text.slice(0,shown);follow() // 显示
       if(shown<text.length) requestAnimationFrame(step) // 没打完继续
-      else setTimeout(resolve,160) // 打完停一下
+      else setTimeout(resolve,120) // 打完停一下
     }
     requestAnimationFrame(step) // 开始
   })
@@ -91,28 +101,30 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
     await frame();bar1.to(.9,2500) // 还没下载完时慢慢走到九成
     const [data,deep]=await loading // 等下载完
     loaded=true // 读到了
-    await wait(600-(performance.now()-started)) // 至少走 0.6 秒，看得清
-    bar1.to(1,250);await wait(300) // 下载完：走满
-    if(!deep.latestDraw||!deep.red||!deep.blue) throw new Error("深度思考结果不完整") // 文件有问题
+    await wait(500-(performance.now()-started)) // 至少走 0.5 秒，看得清
+    bar1.to(1,200);await wait(250) // 下载完：走满
+    if(!deep.latestDraw||!deep.red||!deep.blue||!deep.nextIssue) throw new Error("深度思考结果不完整") // 文件有问题
     const [issue,,red,blue]=data.draws[0],count=data.draws.length // 开奖历史里最新的一期、总期数
-    let check="" // 核对没通过的原因（通过时为空）
-    if(deep.latest!==issue||deep.count!==count) check=deep.latest>issue?"开奖历史不是最新的，请联网后再试" // 开奖历史是旧的（联网失败时用了上次读到的）
-      :`第 ${issue} 期的结果云端还在计算，请过几分钟再试` // 开出新一期，云端还在算
-    else if(!same(deep.latestDraw.red,red)||!same(deep.latestDraw.blue,blue)) check=`第 ${issue} 期开奖号码对不上，请过几分钟再试` // 期号对上了，开奖号码对不上
-    await line("第二步｜核对数据",check||`云端结果是按第 ${issue} 期算的`) // 第二步：核对的结果
-    const bar2=bar() // 进度条
-    await frame();bar2.to(1,600);await wait(650) // 走满
-    if(check){ // 核对没通过：不给出号码
-      bar2.fail() // 进度条变灰
-      title.textContent=check.includes("还在计算")?"云端还在计算":"核对没通过" // 标题
-      showPickGhosts(false) // 恢复成空球
-    }else{ // 核对通过
-      const ok=deep.ok===true&&okNums(deep.red.pred,rule.red)&&okNums(deep.blue.pred,rule.blue) // 号码个数、范围、没有重复，云端的自我检查也通过
-      await line("第三步｜给出结果",ok?"号码个数和范围正确，全部通过。":"有一项没通过，请再试一次。") // 第三步
-      title.textContent=ok?"已深度思考":"核对没通过" // 标题
-      if(ok) showPick({red:deep.red.pred,blue:deep.blue.pred}) // 号码直接出现在中间的卡片上（按模型输出的顺序）
-      else showPickGhosts(false) // 没通过：不给出号码，恢复成空球
+    const fresh=deep.latest===issue&&deep.count===count // 云端结果是按开奖历史最新的一期算的
+    const ok=deep.ok===true&&okNums(deep.red.pred,rule.red)&&okNums(deep.blue.pred,rule.blue) // 号码个数、范围、没有重复，云端的自我检查也通过
+    const steps=[ // 后面四步：[小标题, 通过时的话, 没通过时的话（通过时为空）, 没通过时的标题]
+      ["第二步｜核对数据",`云端结果是按第 ${issue} 期算的`,fresh?"":deep.latest>issue?"开奖历史不是最新，请联网再试":`第 ${issue} 期还在计算，请稍后`, // 开奖历史是旧的（联网失败时用了上次读到的），或者开出新一期、云端还在算
+        deep.latest>issue?"核对没通过":"云端还在计算"],
+      ["第三步｜核对号码",`第 ${issue} 期开奖号码一致`,same(deep.latestDraw.red,red)&&same(deep.latestDraw.blue,blue)?"":`第 ${issue} 期开奖号码对不上`,"核对没通过"], // 云端用的开奖号码和开奖历史一样
+      ["第四步｜读取预测",`神经网络预测第 ${deep.nextIssue} 期`,"",""], // 云端神经网络预测的是哪一期
+      ["第五步｜给出结果","号码个数和范围正确，全部通过。",ok?"":"有一项没通过，请再试一次。","核对没通过"], // 自我检查
+    ]
+    let passed=true // 每一步都通过了没有
+    for(const [label,pass,fail,failTitle] of steps){ // 一步一步走
+      await line(label,fail||pass) // 打出这一步的话
+      const b=bar() // 进度条
+      await frame();b.to(1,400);await wait(450) // 走满
+      if(fail){b.fail();title.textContent=failTitle;passed=false;break} // 没通过：进度条变灰，停在这一步
     }
+    if(passed){ // 全部通过
+      title.textContent="已深度思考" // 标题改成已完成
+      showPick({red:deep.red.pred,blue:deep.blue.pred}) // 号码直接出现在中间的卡片上（按模型输出的顺序）
+    }else showPickGhosts(false) // 没通过：不给出号码，恢复成空球
     resultInner.classList.add("deep-done") // 完成（过程留在窗口里，可以上下滑动回看）
   }catch(error){ // 获取数据失败，或者数据文件有问题
     console.warn("深度思考失败:",error) // 在控制台记录
