@@ -23,9 +23,10 @@ import warnings  # 关掉无关的警告
 from datetime import date, datetime, timedelta, timezone  # 日期
 from pathlib import Path  # 文件路径
 
-from deep_text import summary  # 给网页的结论和自我检查
-
 ROOT = Path(__file__).resolve().parent.parent  # 仓库根目录
+sys.path.insert(0, str(ROOT / "scripts"))  # 从这个脚本所在的目录载入 deep_text（用 python -I 等隔离方式运行时也找得到）
+from deep_text import summary  # noqa: E402  给网页的结论和自我检查
+
 DATA = ROOT / "web" / "data"  # 开奖数据和结果所在的目录
 GAMES = {  # 两种彩票：名字、红球（个数、最大号）、蓝球（个数、最大号）、开奖的星期（周一为 0）
     "ssq": {"name": "双色球", "red": (6, 33), "blue": (1, 16), "weekdays": (1, 3, 6)},  # 周二、四、日
@@ -63,7 +64,7 @@ def text_version():  # 结论写法的版本：deep_text.py 的散列；只改�
     return file_version("deep_text.py")
 
 
-SAME_MODEL = {"5daffd990d0a", "345e322c45b8"}  # 模型完全一样的旧算法版本：只是这个脚本里写文字的部分改了，散列变了，但不用重新训练
+SAME_MODEL = {"5daffd990d0a", "345e322c45b8", "ec83fdef1c2f"}  # 模型完全一样的旧算法版本：只是这个脚本里写文字、做检查的部分改了，散列变了，但不用重新训练
 
 
 def build(kind, S, C):  # 照原项目 modeling.py 搭模型：kind 为 crf（LstmWithCRFModel）或 lstm3（SignalLstmModel）
@@ -119,7 +120,7 @@ def run_model(kind, S, C, rows):  # 训练一个模型、检验、预测下一�
         pos = hit = 0  # 检验：按位置猜中的个数、猜的号在开奖号里出现的个数
         for x, y in test:  # 用没学过的更早开奖检验
             p = np.array(sess.run(m["pred"], m["feed"](x, [0] * S))).ravel().tolist()  # 预测
-            pos += sum(int(a == b) for a, b in zip(p, y))  # 按位置对号
+            pos += sum(int(a == b) for a, b in zip(p, y, strict=True))  # 按位置对号（个数一定相同）
             hit += sum(int(a in y) for a in p)  # 出现在开奖号里
         pred = np.array(sess.run(m["pred"], m["feed"](rows[:WINDOWS], [0] * S))).ravel().tolist()  # 下一期：输入最近 3 期
     head, tail = losses[:100], losses[-100:]  # 训练开始、最后各 100 步
@@ -147,6 +148,34 @@ def next_draw(latest, weekdays):  # 下一期预计的开奖日期（从最新�
     return d.isoformat()  # 年-月-日
 
 
+def load_draws(key, game):  # 读出开奖历史并检查：格式、期号、日期、号码个数和范围（工作流里刚校验过，这里再查一遍，坏数据不进模型）
+    data = json.loads((DATA / f"{key}.json").read_text("utf-8"))  # 开奖历史（新的在前）
+    draws = data.get("draws") if isinstance(data, dict) else None  # 每期：[期号, 日期, 红球, 蓝球]
+    if not isinstance(draws, list) or len(draws) < 1000:  # 期数太少说明文件有问题
+        raise ValueError(f"{game['name']}的开奖历史不完整")
+    (kr, mr), (kb, mb) = game["red"], game["blue"]  # 个数和范围
+    for row in draws:  # 每一期
+        ok = isinstance(row, list) and len(row) == 4 and isinstance(row[0], str) and isinstance(row[1], str)  # 四项：期号、日期是文字
+        ok = ok and len(row[0]) == 7 and row[0].isdigit() and len(row[1]) == 10  # 期号 7 位数字，日期 年-月-日
+        ok = ok and all(isinstance(v, list) and len(v) == n and len(set(v)) == n and all(type(x) is int and 1 <= x <= top for x in v)
+                        for v, n, top in ((row[2], kr, mr), (row[3], kb, mb)))  # 号码个数、范围、不重复
+        if not ok:  # 有一期不对
+            raise ValueError(f"{game['name']}的开奖历史格式不对：{str(row)[:80]}")
+    date.fromisoformat(draws[0][1])  # 最新一期的日期要能解析（算下一期的日期用）
+    return draws
+
+
+def load_result(out, name):  # 读出上次的结果；文件坏了（读不出、不是 JSON）就当作没有，重新计算
+    if not out.exists():  # 还没有结果
+        return None
+    try:  # 尝试读
+        old = json.loads(out.read_text("utf-8"))  # 读出来
+    except (OSError, ValueError) as error:  # 读不出或不是 JSON
+        print(f"{name}：上次的结果文件坏了（{error}），重新计算")  # 提示
+        return None
+    return old if isinstance(old, dict) else None  # 不是对象也当作没有
+
+
 def save(out, result):  # 写入结果文件
     tmp = out.with_suffix(".tmp")  # 先写到临时文件
     tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 写入
@@ -155,21 +184,23 @@ def save(out, result):  # 写入结果文件
 
 def run_game(key, version, text):  # 一种彩票：需要时重新计算，返回是否写了新结果
     game = GAMES[key]  # 规则
-    data = json.loads((DATA / f"{key}.json").read_text("utf-8"))  # 开奖历史（新的在前）
-    draws = data["draws"]  # 每期：[期号, 日期, 红球, 蓝球]
+    draws = load_draws(key, game)  # 开奖历史（新的在前，已检查）
     out = DATA / f"deep-{key}.json"  # 结果文件
-    if out.exists():  # 已有结果
-        old = json.loads(out.read_text("utf-8"))  # 读出来
+    old = load_result(out, game["name"])  # 上次的结果（没有或坏了是 None）
+    if old:  # 已有结果
         if old.get("latest") == draws[0][0] and old.get("count") == len(draws) and old.get("algo") in {version, *SAME_MODEL}:  # 数据和模型都没变
             if old.get("algo") == version and old.get("text") == text:  # 写法也没变
                 print(f"{game['name']}：深度思考已是最新（第 {draws[0][0]} 期）")  # 提示
                 return False  # 不用重算
-            old["algo"], old["text"] = version, text  # 只改了写法：记下新版本
-            old.pop("steps", None)  # 去掉旧版写好的思考过程（现在由网页按核对结果写）
-            old.update(summary(game, old))  # 按已经算好的结果重写结论（号码不变）
-            save(out, old)  # 写入
-            print(f"{game['name']}：结论已按新的写法重写（第 {draws[0][0]} 期，号码不变）")  # 提示
-            return True
+            try:  # 按已经算好的结果重写结论（号码不变）
+                rewritten = {**old, "algo": version, "text": text, **summary(game, old)}  # 记下新版本，结论按新写法
+            except (KeyError, TypeError, ValueError) as error:  # 上次的结果缺了东西：重新计算
+                print(f"{game['name']}：上次的结果不完整（{error!r}），重新计算")  # 提示
+            else:  # 重写成功
+                rewritten.pop("steps", None)  # 去掉旧版写好的思考过程（现在由网页按核对结果写）
+                save(out, rewritten)  # 写入
+                print(f"{game['name']}：结论已按新的写法重写（第 {draws[0][0]} 期，号码不变）")  # 提示
+                return True
     if "tf" not in globals():  # 第一次需要计算
         load_tf()  # 载入 TensorFlow
     (kr, mr), (kb, mb) = game["red"], game["blue"]  # 个数和范围

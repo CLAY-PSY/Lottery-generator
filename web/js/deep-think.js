@@ -3,6 +3,7 @@
 // 训练和预测在 GitHub Actions 里云端完成（scripts/deep_think.py）：TensorFlow 神经网络，红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF。
 // 网页不做任何计算，只核对：云端结果是不是按最新一期算的、开奖号码对不对得上、号码个数和范围对不对：
 // 同一份开奖数据，所有设备看到的完全一样；开出新一期后，工作流把开奖数据和深度思考结果一起更新
+// 从云端读到的每一项都先检查格式（期号是 7 位数字、号码是范围内的整数等），不对就不显示；文字都用 textContent 写入
 const jsonCache={} // 上次读到的文件：路径 → 内容（联网失败时用）
 async function loadJSON(path){ // 读取一个数据文件：每次都向服务器确认最新版本，联网失败时用上次读到的
   try{ // 先联网取
@@ -22,10 +23,17 @@ async function loadHistory(type){ // 读取开奖历史（data/ssq.json、data/d
   return data // 返回
 }
 try{localStorage.removeItem("deep-net-v3")}catch(error){} // 清掉旧版在浏览器里训练时存下的结果（现在由云端统一计算，用不到了）
-function pad2(n){ // 号码补零成两位（随机选号也用）
-  return String(n).padStart(2,"0") // 例如 7 → 07
+const isIssue=x=>typeof x==="string"&&/^\d{7}$/.test(x) // 期号：7 位数字，例如 2026141
+const okNums=(v,[n,max])=>Array.isArray(v)&&v.length===n&&new Set(v).size===n&&v.every(y=>Number.isInteger(y)&&y>=1&&y<=max) // 号码个数、范围、没有重复
+function checkDeep(data,deep,rule){ // 检查开奖历史和深度思考结果的格式，不对就报错（不显示）
+  const first=data.draws[0] // 最新一期：[期号, 日期, 红球, 蓝球]
+  const ok=Array.isArray(first)&&isIssue(first[0])&&okNums(first[2],rule.red)&&okNums(first[3],rule.blue) // 开奖历史的最新一期
+    &&deep&&typeof deep==="object"&&isIssue(deep.latest)&&isIssue(deep.nextIssue)&&Number.isInteger(deep.count) // 结果对应的期号、期数，预测的期号
+    &&deep.latestDraw&&Array.isArray(deep.latestDraw.red)&&Array.isArray(deep.latestDraw.blue) // 结果里记下的最新一期号码
+    &&deep.red&&deep.blue&&Array.isArray(deep.red.pred)&&Array.isArray(deep.blue.pred) // 预测的号码
+  if(!ok) throw new Error("深度思考结果不完整") // 文件有问题
 }
-async function generateDeep(){ // 深度思考：三步在下面的结果框里逐字打出（前两步带进度条），完成后号码直接出现在中间的卡片里
+async function generateDeep(){ // 深度思考：五步在下面的结果框里逐字打出，每步下面一条进度条，完成后号码直接出现在中间的卡片里
   if(isRolling) return // 正在生成就忽略
   const type=getType(),rule=DEEP_RULES[type] // 开始时的彩种和规则
   isRolling=true // 标记为生成中
@@ -33,22 +41,15 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
   toggleButtons(true) // 禁用按钮和切换
   resultInner.setAttribute("aria-busy","true") // 告诉读屏软件内容正在变化，先不播报
   const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时文字整句出现、进度条直接走满，不停顿
-  resultInner.innerHTML="" // 清空结果
-  resultInner.className="result-inner deep" // 深度思考样式
-  resultInner.scrollTop=0 // 滚回顶部
-  const head=document.createElement("div") // 标题行
-  head.className="deep-head" // 样式
-  head.innerHTML='<span class="deep-dot"></span><span class="deep-title">深度思考中</span><span class="deep-time"></span>' // 圆点、标题（不显示实时计时）
-  const title=head.querySelector(".deep-title") // 标题
-  const log=document.createElement("div") // 思考过程正文
-  log.className="deep-log" // 样式
-  log.id="deep-log" // 供标题行的 aria-controls 引用
+  const {title,log}=processWindow("深度思考中") // 过程窗口：标题行 + 正文
   log.classList.add("steps") // 五步 + 进度条的排版（行高、间距固定，正好占满结果框）
-  resultInner.append(head,log) // 放进结果区
   const probe=document.createElement("p") // 量一下最长的一句有多宽：屏幕窄时把字调小，每句都不换行
   probe.className="deep-p" // 和正文一样的样式
   probe.style.cssText="position:absolute;visibility:hidden;white-space:nowrap" // 不显示、不换行
-  probe.innerHTML='<b class="deep-step">第五步｜给出结果</b>号码个数和范围正确，全部通过。' // 最长的一句
+  const probeLabel=document.createElement("b") // 最长的一句的小标题
+  probeLabel.className="deep-step" // 样式
+  probeLabel.textContent="第五步｜给出结果" // 小标题
+  probe.append(probeLabel,"号码个数和范围正确，全部通过。") // 最长的一句
   log.appendChild(probe) // 放进去才量得出来
   const room=log.clientWidth-parseFloat(getComputedStyle(log).paddingLeft)-2,need=probe.getBoundingClientRect().width // 一行能放多宽、最长的一句要多宽
   probe.remove() // 量完拿掉
@@ -91,7 +92,6 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
   }
   const frame=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))) // 等进度条先画出来再走（动画才会从 0 开始）
   const same=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((x,i)=>x===b[i]) // 两组号码完全一样
-  const okNums=(v,[n,max])=>Array.isArray(v)&&v.length===n&&new Set(v).size===n&&v.every(y=>Number.isInteger(y)&&y>=1&&y<=max) // 个数、范围、没有重复
   let loaded=false // 数据读到没有
   try{ // 尝试
     const loading=Promise.all([loadHistory(type),loadJSON(`data/deep-${type}.json`)]) // 马上开始从云端获取开奖历史和算好的深度思考结果
@@ -103,7 +103,7 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
     loaded=true // 读到了
     await wait(500-(performance.now()-started)) // 至少走 0.5 秒，看得清
     bar1.to(1,200);await wait(250) // 下载完：走满
-    if(!deep.latestDraw||!deep.red||!deep.blue||!deep.nextIssue) throw new Error("深度思考结果不完整") // 文件有问题
+    checkDeep(data,deep,rule) // 先检查格式，不对就不显示
     const [issue,,red,blue]=data.draws[0],count=data.draws.length // 开奖历史里最新的一期、总期数
     const fresh=deep.latest===issue&&deep.count===count // 云端结果是按开奖历史最新的一期算的
     const ok=deep.ok===true&&okNums(deep.red.pred,rule.red)&&okNums(deep.blue.pred,rule.blue) // 号码个数、范围、没有重复，云端的自我检查也通过
@@ -129,13 +129,7 @@ async function generateDeep(){ // 深度思考：三步在下面的结果框里�
   }catch(error){ // 获取数据失败，或者数据文件有问题
     console.warn("深度思考失败:",error) // 在控制台记录
     showPickGhosts(false) // 一注的位置恢复成空球
-    resultInner.innerHTML="" // 清空
-    resultInner.className="result-inner" // 普通样式
-    const p=document.createElement("div") // 提示
-    p.className="deep-p" // 样式
-    p.style.alignSelf="stretch" // 占满宽度
-    p.textContent=loaded?"深度思考出错，请再试一次":"从云端获取数据失败，请联网后重试" // 提示内容
-    resultInner.appendChild(p) // 显示
+    showMessage(loaded?"深度思考出错，请再试一次":"从云端获取数据失败，请联网后重试") // 提示
   }finally{ // 无论成败
     isRolling=false // 标记为生成结束
     resultInner.removeAttribute("aria-busy") // 读屏软件播报结果

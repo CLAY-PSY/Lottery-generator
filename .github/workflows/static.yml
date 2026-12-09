@@ -32,12 +32,15 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry1.outputs.page_url || steps.deployment_retry2.outputs.page_url || steps.deployment_retry3.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
+      # 用到的 GitHub 官方动作都固定到具体的提交（标签可以被改指向，提交不会），注释里是对应的版本
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # 发布只读文件，不需要把令牌留在 .git 里
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           # 只发布 web 文件夹（网页、样式、脚本、图标、图片、开奖数据、离线缓存），它就是网站的最外层，网址和原来一样
           path: './web'
@@ -47,7 +50,7 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         continue-on-error: true # 失败了不停下，交给下面的重试
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Wait before retry (1)
         if: steps.deployment.outcome == 'failure'
         run: |
@@ -57,7 +60,7 @@ jobs:
         id: deployment_retry1
         if: steps.deployment.outcome == 'failure'
         continue-on-error: true # 失败了不停下，继续重试
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Wait before retry (2)
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
         run: |
@@ -67,7 +70,7 @@ jobs:
         id: deployment_retry2
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure'
         continue-on-error: true # 失败了不停下，再试最后一次
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
       - name: Wait before retry (3)
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure' && steps.deployment_retry2.outcome == 'failure'
         run: |
@@ -76,4 +79,4 @@ jobs:
       - name: Deploy to GitHub Pages (retry 3)
         id: deployment_retry3
         if: steps.deployment.outcome == 'failure' && steps.deployment_retry1.outcome == 'failure' && steps.deployment_retry2.outcome == 'failure'
-        uses: actions/deploy-pages@v5 # 最后一次：这次再失败，整个运行标记为失败
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1；最后一次：这次再失败，整个运行标记为失败

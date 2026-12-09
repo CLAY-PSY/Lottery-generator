@@ -25,6 +25,10 @@ SOFTWARE.
 <html lang="zh-CN"> <!-- 根元素，页面语言为简体中文 -->
 <head> <!-- 文档头：放元信息和样式 -->
 <meta charset="UTF-8"> <!-- 字符编码使用 UTF-8 -->
+<!-- 安全策略：脚本、样式、数据只能来自本站，不能运行页面里嵌入的脚本，不能被提交到别的网站；图片另外允许 data:（保存图片的预览）。
+     GitHub Pages 不能设置响应头，所以写在这里（frame-ancestors 只能用响应头设置，这里不写） -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; manifest-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"> <!-- 不向任何网站发送来源地址 -->
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"> <!-- 视口：宽度等于设备宽度，禁止缩放，内容延伸到刘海和圆角区域 -->
 <meta name="theme-color" content="#f7f3ff" media="(prefers-color-scheme: light)"> <!-- 浅色模式下浏览器状态栏的颜色 -->
 <meta name="theme-color" content="#07081a" media="(prefers-color-scheme: dark)"> <!-- 深色模式下浏览器状态栏的颜色 -->
@@ -76,7 +80,7 @@ SOFTWARE.
       <input type="radio" name="mode" id="mode-deep" value="deep"> <!-- “深度思考”单选框 -->
       <span class="segmented-thumb" aria-hidden="true"></span> <!-- 滑块（纯装饰，读屏软件忽略） -->
       <label for="mode-random">随机选号</label> <!-- “随机选号”：纯随机，与原来相同 -->
-      <label for="mode-deep">深度思考</label> <!-- “深度思考”：参考历史开奖统计选号 -->
+      <label for="mode-deep">深度思考</label> <!-- “深度思考”：云端神经网络按历史开奖预测，网页获取、核对后给出 -->
     </div> <!-- 选号方式结束 -->
     <div class="button-group"> <!-- 按钮组 -->
       <button type="button" id="generate-btn" class="prominent">生成号码</button> <!-- “生成号码”按钮 -->
@@ -91,7 +95,7 @@ SOFTWARE.
   </div> <!-- 结果卡片结束 -->
 </div> <!-- 页面内容容器结束 -->
 <script src="js/gestures.js" defer></script> <!-- 禁止页面缩放（手机、平板、电脑一套规则）：双击、两指捏合、触控板捏合、Ctrl＋滚轮；过程窗口随时能滑；生成号码时页面其他地方不能拖 -->
-<script src="js/common.js" defer></script> <!-- 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、按钮状态 -->
+<script src="js/common.js" defer></script> <!-- 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、按钮状态 -->
 <script src="js/pick-card.js" defer></script> <!-- 两种彩票的规则；中间的一注卡片：空球（依次呼吸）和填上号码 -->
 <script src="js/random-pick.js" defer></script> <!-- 随机选号：和深度思考一样分步写出过程（思路、准备号码池、生成随机数、抽红球、抽蓝球、自我检查），过程中不显示抽中的号码，抽完后一注一起填上 -->
 <script src="js/deep-think.js" defer></script> <!-- 深度思考：神经网络（红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF）在云端训练和预测；网页从云端获取数据、核对、给出结果，所有设备结果一样 -->
