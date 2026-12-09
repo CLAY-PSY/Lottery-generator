@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # 深度思考（在 GitHub Actions 里云端计算）：照 GitHub 上星标最多的彩票预测项目 zepen/predict_Lottery_ticket 的做法，
 # 用它同样的 TensorFlow 2.15 + tensorflow-addons 0.23 搭模型、训练、预测，结果写进 web/data/deep-ssq.json、deep-dlt.json。
-# 训练、预测、思考过程的文字和自我检查都在这里（云端）完成，网页只把结果照原样显示出来，不在手机上计算：
+# 训练、预测在这里，思考过程的文字和自我检查在 deep_text.py，都在云端完成；网页只把结果照原样显示出来，不在手机上计算：
 # 同一份开奖数据，所有设备看到的结果完全一样；开出新一期后，工作流（接力循环）重新计算。
+# 只改了思考过程的文字（deep_text.py）时，按已经算好的结果重写文字，不重新训练，号码不变。
 # 原项目的做法（config.py、modeling.py、run_train_model.py、run_predict.py）：
 #   数据：500.com 全部历史，新的一期在前；号码减 1 当类别
 #   样本（create_data）：第 i 行是答案，后面 3 行（更早的 3 期，新的在前）是输入；样本数 = 期数 − 4
@@ -19,8 +20,9 @@ import os  # 环境变量
 import sys  # 退出码
 import warnings  # 关掉无关的警告
 from datetime import date, datetime, timedelta, timezone  # 日期
-from decimal import ROUND_HALF_UP, Decimal  # 四舍五入（Python 的 round 是“银行家舍入”，6.25 会变成 6.2）
 from pathlib import Path  # 文件路径
+
+from deep_text import think  # 写思考过程和自我检查
 
 ROOT = Path(__file__).resolve().parent.parent  # 仓库根目录
 DATA = ROOT / "web" / "data"  # 开奖数据和结果所在的目录
@@ -45,11 +47,22 @@ def load_tf():  # 需要计算时才载入 TensorFlow（要几秒钟）；结果
     tf.compat.v1.disable_eager_execution()  # 原项目：TF 1.x 兼容的图模式
 
 
-def algo_version():  # 算法版本：这个脚本和依赖清单的散列；改了算法或库版本就会重新计算
+def file_version(*names):  # 几个文件内容的散列（取前 12 位）
     h = hashlib.sha256()  # 散列
-    for name in ("deep_think.py", "requirements.txt"):  # 脚本、依赖清单
+    for name in names:  # 每个文件
         h.update((ROOT / "scripts" / name).read_bytes())  # 加入内容
     return h.hexdigest()[:12]  # 取前 12 位
+
+
+def algo_version():  # 算法版本：这个脚本和依赖清单的散列；改了模型或库版本就会重新训练
+    return file_version("deep_think.py", "requirements.txt")
+
+
+def text_version():  # 文字版本：deep_text.py 的散列；只改了文字时按已算好的结果重写，不重新训练
+    return file_version("deep_text.py")
+
+
+SAME_MODEL = {"5daffd990d0a"}  # 模型完全一样的旧算法版本：上一版的文字还写在这个脚本里，拆出去以后散列变了，但不用重新训练
 
 
 def build(kind, S, C):  # 照原项目 modeling.py 搭模型：kind 为 crf（LstmWithCRFModel）或 lstm3（SignalLstmModel）
@@ -133,61 +146,35 @@ def next_draw(latest, weekdays):  # 下一期预计的开奖日期（从最新�
     return d.isoformat()  # 年-月-日
 
 
-WEEKDAYS = "周一 周二 周三 周四 周五 周六 周日".split()  # 星期的写法（weekday() 的 0～6）
+def save(out, result):  # 写入结果文件
+    tmp = out.with_suffix(".tmp")  # 先写到临时文件
+    tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 写入
+    tmp.replace(out)  # 再一次换上：写到一半被中断（例如超时）也不会留下半个文件
 
 
-def fixed(x, digits):  # 四舍五入保留几位小数，例如 fixed(6.25, 1) → "6.3"
-    return str(Decimal(repr(x)).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
-
-
-def think(game, r):  # 写出思考过程（六步）和自我检查：返回 [[小标题, 正文], ...] 和是否通过；网页照原样逐字显示
-    (kr, mr), (kb, mb) = game["red"], game["blue"]  # 个数和范围
-    R, B, one = r["red"], r["blue"], kb == 1  # 红球、蓝球的结果，蓝球是不是只有一个号
-    T, cut = r["count"], r["trainDraws"]  # 总期数、训练用的期数
-    nums = lambda v: " ".join(f"{n:02d}" for n in v)  # 号码列表的写法：补零成两位
-    pct = lambda x: f"{fixed(x * 100, 1)}%"  # 一位小数的百分比
-    nxt = date.fromisoformat(r["next"])  # 下一期预计的开奖日期
-    ok = all(len(v) == n and len(set(v)) == n and all(isinstance(x, int) and 1 <= x <= top for x in v)
-             for v, n, top in ((R["pred"], kr, mr), (B["pred"], kb, mb)))  # 自我检查：个数、范围、没有重复
-    test_blue = (f"蓝球猜中 {pct(B['posRate'])}（理论 {pct(1 / mb)}）" if one else
-                 f"蓝球按位置猜中 {pct(B['posRate'])}，平均每期 {fixed(B['hitPer'], 2)} 个（理论 {fixed(kb * kb / mb, 2)} 个）")  # 蓝球的检验成绩
-    steps = [
-        ["思路", f"为{game['name']}选 1 注：用神经网络模型学习最近 {SPLIT:.0%} 的开奖，红球用 LSTM + CRF 把 {kr} 个号当成一组一起看，"
-                 f"蓝球用{'三层 LSTM' if one else '同样的 LSTM + CRF'}；再用更早的 {1 - SPLIT:.0%} 检验成绩，最后预测下一期。"],
-        ["数据", f"共 {T:,} 期（{r['first']} 至 {r['last']}），最新第 {r['latest']} 期：红 {nums(r['latestDraw']['red'])}，蓝 {nums(r['latestDraw']['blue'])}。"
-                 f"下一期预计 {nxt.month} 月 {nxt.day} 日（{WEEKDAYS[nxt.weekday()]}）开奖。"],
-        ["第一步｜整理样本", f"每次拿连续 {WINDOWS} 期的号码（新的一期在前）去推下一期。最近 {cut:,} 期整理出 {R['train']:,} 组训练样本，"
-                           f"更早的 {T - cut:,} 期整理出 {R['test']:,} 组检验样本。"],
-        ["第二步｜搭建模型", f"红球：每个位置先用 LSTM 记住最近 {WINDOWS} 期的走势，再把 {kr} 个位置连成一串，用 CRF 学号码之间的搭配规律。"
-                           f"蓝球：{f'三层 LSTM 看最近 {WINDOWS} 期的变化，算出每个号的概率' if one else f'同样用 LSTM + CRF，把 {kb} 个号连起来看'}。"
-                           f"两个模型共约 {fixed((R['params'] + B['params']) / 1e4, 1)} 万个参数。"],
-        ["第三步｜训练模型", "从最新一期往前，每组训练样本用 Adam 修正一次参数，全部训练样本学一遍。"],
-        ["第四步｜检验成绩", f"训练时红球的误差从开始的 {fixed(R['lossFirst'], 2)} 降到 {fixed(R['lossLast'], 2)}。用没学过的 {R['test']:,} 组样本检验："
-                           f"红球按位置猜中 {pct(R['posRate'])}，平均每期 {fixed(R['hitPer'], 2)} 个号出现在开奖号里（理论 {fixed(kr * kr / mr, 2)} 个）；{test_blue}。"],
-        ["第五步｜预测下一期", f"把最近 {WINDOWS} 期交给模型：红球用维特比算法找整体得分最高的一组，红 {nums(R['pred'])}；"
-                             f"蓝球{'取概率最高的号' if one else '同样取整体得分最高的一组'}，蓝 {nums(B['pred'])}。"],
-        ["第六步｜自我检查", "号码个数和范围正确，全部通过。" if ok else "有一项没通过，请再试一次。"],
-    ]
-    return steps, ok
-
-
-def run_game(key, version):  # 一种彩票：需要时重新计算，返回是否写了新结果
+def run_game(key, version, text):  # 一种彩票：需要时重新计算，返回是否写了新结果
     game = GAMES[key]  # 规则
     data = json.loads((DATA / f"{key}.json").read_text("utf-8"))  # 开奖历史（新的在前）
     draws = data["draws"]  # 每期：[期号, 日期, 红球, 蓝球]
     out = DATA / f"deep-{key}.json"  # 结果文件
     if out.exists():  # 已有结果
         old = json.loads(out.read_text("utf-8"))  # 读出来
-        if old.get("latest") == draws[0][0] and old.get("count") == len(draws) and old.get("algo") == version:  # 数据和算法都没变
-            print(f"{game['name']}：深度思考已是最新（第 {draws[0][0]} 期）")  # 提示
-            return False  # 不用重算
+        if old.get("latest") == draws[0][0] and old.get("count") == len(draws) and old.get("algo") in {version, *SAME_MODEL}:  # 数据和模型都没变
+            if old.get("algo") == version and old.get("text") == text:  # 文字也没变
+                print(f"{game['name']}：深度思考已是最新（第 {draws[0][0]} 期）")  # 提示
+                return False  # 不用重算
+            old["algo"], old["text"] = version, text  # 只改了文字：记下新版本
+            old["steps"], old["ok"] = think(game, old)  # 按已经算好的结果重写思考过程（号码不变）
+            save(out, old)  # 写入
+            print(f"{game['name']}：思考过程已按新的写法重写（第 {draws[0][0]} 期，号码不变）")  # 提示
+            return True
     if "tf" not in globals():  # 第一次需要计算
         load_tf()  # 载入 TensorFlow
     (kr, mr), (kb, mb) = game["red"], game["blue"]  # 个数和范围
     red = run_ball("crf", kr, mr, [[n - 1 for n in d[2]] for d in draws])  # 红球：LSTM + CRF
     blue = run_ball("crf" if kb > 1 else "lstm3", kb, mb, [[n - 1 for n in d[3]] for d in draws])  # 蓝球：一个号用三层 LSTM，两个号用 LSTM + CRF
     result = {
-        "game": key, "name": game["name"], "algo": version,  # 彩种、算法版本
+        "game": key, "name": game["name"], "algo": version, "text": text,  # 彩种、算法版本、文字版本
         "latest": draws[0][0], "count": len(draws), "first": draws[-1][1], "last": draws[0][1],  # 用到的数据：最新期号、期数、起止日期
         "latestDraw": {"red": draws[0][2], "blue": draws[0][3]}, "next": next_draw(draws[0][1], game["weekdays"]),  # 最新一期的号码、下一期预计的开奖日期
         "trainDraws": int(len(draws) * SPLIT), "testDraws": len(draws) - int(len(draws) * SPLIT),  # 训练、检验用的期数
@@ -195,17 +182,15 @@ def run_game(key, version):  # 一种彩票：需要时重新计算，返回是�
         "computed": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),  # 计算时间（北京时间）
     }
     result["steps"], result["ok"] = think(game, result)  # 思考过程和自我检查也在云端写好
-    tmp = out.with_suffix(".tmp")  # 先写到临时文件
-    tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 写入
-    tmp.replace(out)  # 再一次换上：写到一半被中断（例如超时）也不会留下半个文件
+    save(out, result)  # 写入
     print(f"{game['name']}：第 {draws[0][0]} 期之后的深度思考已算好：红 {red['pred']} 蓝 {blue['pred']}")  # 提示
     return True
 
 
 def main():  # 两种彩票都检查一遍
-    version = algo_version()  # 算法版本
+    version, text = algo_version(), text_version()  # 算法版本、文字版本
     for key in GAMES:  # 每种彩票
-        run_game(key, version)  # 需要时重新计算
+        run_game(key, version, text)  # 需要时重新计算
     return 0  # 成功
 
 
