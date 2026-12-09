@@ -6,7 +6,7 @@ const DEEP_RULES={ // 两种彩票的规则
 const pickLine=document.getElementById("pick-line") // 深度思考的一注
 function showPickGhosts(thinking){ // 一注的位置先放空球（红球、蓝球个数按当前彩种）；thinking 为 true 时空球依次呼吸
   const rule=DEEP_RULES[getType()],[kr]=rule.red,[kb]=rule.blue // 红球、蓝球个数
-  pickLine.innerHTML="" // 清空
+  pickLine.textContent="" // 清空
   pickLine.classList.toggle("thinking",!!thinking) // 思考中
   for(let i=0;i<kr+kb;i++){ // 每个位置
     const ghost=document.createElement("span") // 空球
@@ -17,7 +17,7 @@ function showPickGhosts(thinking){ // 一注的位置先放空球（红球、蓝
 }
 function showPick(ticket){ // 填上算出来的一注，一个个弹出来
   pickLine.classList.remove("thinking") // 不再是思考中
-  pickLine.innerHTML="" // 去掉空球
+  pickLine.textContent="" // 去掉空球
   ;[...ticket.red.map(n=>[n,"red"]),...ticket.blue.map(n=>[n,"blue"])].forEach(([n,color],i)=>{ // 每个号码
     const ball=createBall(n,color) // 号码球
     ball.classList.add("reveal") // 弹出动画

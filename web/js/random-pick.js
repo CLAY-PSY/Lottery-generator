@@ -10,15 +10,7 @@ async function generateRandom(){ // 随机选号
     const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时整段出现、不停顿
     const t0=performance.now() // 开始时间
     const at=ms=>quick||t0+ms<=performance.now()?Promise.resolve():new Promise(resolve=>setTimeout(resolve,t0+ms-performance.now())) // 等到开始后第 ms 毫秒（已经过了就不等）
-    resultInner.innerHTML="" // 清空过程窗口
-    resultInner.className="result-inner deep" // 和深度思考一样的过程窗口样式
-    const head=document.createElement("div") // 标题行
-    head.className="deep-head" // 样式
-    head.innerHTML='<span class="deep-dot"></span><span class="deep-title">随机选号中</span><span class="deep-time"></span>' // 圆点、标题（不显示用时）
-    const title=head.querySelector(".deep-title") // 标题
-    const log=document.createElement("div") // 过程正文
-    log.className="deep-log" // 样式
-    resultInner.append(head,log) // 放进窗口
+    const {title,log}=processWindow("随机选号中") // 和深度思考一样的过程窗口：标题行 + 正文
     const {follow}=logScroller(log) // 有新内容时滚到最新一行（往上翻看时不拽回），并更新上下渐隐
     const para=label=>{ // 新起一段：加粗的小标题 + 正文
       const p=document.createElement("p") // 一段
@@ -89,7 +81,7 @@ async function generateRandom(){ // 随机选号
   }catch(error){ // 出错时
     console.warn("随机选号失败:",error) // 在控制台记录
     showPickGhosts(false) // 一注的位置恢复成空球
-    resultInner.innerHTML="" // 清空过程
+    resultInner.textContent="" // 清空过程
     resultInner.className="result-inner" // 普通样式
   }finally{ // 无论成败
     isRolling=false // 标记为生成结束

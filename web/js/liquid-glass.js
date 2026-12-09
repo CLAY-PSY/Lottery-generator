@@ -383,7 +383,7 @@ void main(){ // 每个屏幕像素
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE) // 横向超出时取边缘像素
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE) // 纵向超出时取边缘像素
   const fbo=gl.createFramebuffer() // 新建帧缓冲，用来把液体画进纹理
-  const panels=[...document.querySelectorAll(".glass")].slice(0,3) // 玻璃面板元素：表单、深度思考的一注、结果（中间那块只在深度思考时显示）
+  const panels=[...document.querySelectorAll(".glass")].slice(0,3) // 玻璃面板元素：表单、中间的一注、过程窗口
   const reduceMotion=matchMedia("(prefers-reduced-motion: reduce)") // 系统“减弱动态效果”设置
   // 销毁时一次性移除所有监听
   const listeners=new AbortController() // 用来一次性移除所有监听的控制器

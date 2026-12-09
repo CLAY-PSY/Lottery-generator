@@ -107,7 +107,7 @@ function saveAsImage(){ // 保存图片
     return // 不保存
   }
   const type=getType() // 当前彩种
-  const typeText=type==="ssq"?"双色球":"大乐透" // 彩种的中文名
+  const typeText=DEEP_RULES[type].name // 彩种的中文名
   const dateText=formatDateLocal(new Date()) // 当前时间，用在标题和文件名里
   let canvas // 导出用的画布
   try{ // 尝试
@@ -169,6 +169,7 @@ function showSavePreview(src,alt){ // 弹出保存预览：src 为图片地址�
   let closing=false // 是否正在关闭（防止重复关闭）
   function onKey(e){ // 键盘按下时
     if(e.key==="Escape") closePreview() // 按 Esc 关闭
+    else if(e.key==="Tab"){e.preventDefault();closeBtn.focus({preventScroll:true})} // 弹窗里只有关闭按钮：Tab 不跑到后面被挡住的页面上
   }
   function closePreview(){ // 关闭弹窗
     if(closing) return // 已经在关闭就忽略

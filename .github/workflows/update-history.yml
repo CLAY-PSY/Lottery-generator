@@ -6,6 +6,8 @@ on:  # 触发条件
   # 定时任务只当保险，每小时一次：接力万一断了，由它重新接上；接力还在跑时，它等几分钟确认后直接结束。
   # 抓取 500.com 有时很慢（一轮要好几分钟），所以每一步都有时间上限，最后一轮留足余量，保证在 6 小时上限之前交棒
   # 仓库是公开的，GitHub 自带的运行机对公开仓库免费
+  # 安全：用到的 GitHub 官方动作都固定到具体的提交（标签可以被改指向，提交不会）；深度思考的依赖按 scripts/requirements.lock 固定版本并校验 sha256；
+  #   脚本里不直接嵌入表达式，统一用环境变量（防止表达式的内容被当成命令执行）；不把调用 GitHub API 的令牌传给 Python 脚本
   schedule:  # 定时（保险）
     - cron: "23 * * * *"  # 每小时第 23 分（避开整点，GitHub 整点最忙）
       timezone: "Asia/Shanghai"  # 按北京时间（中国没有夏令时，全年一致）
@@ -31,31 +33,33 @@ jobs:  # 任务
           for i in $(seq 1 16); do  # 最多等 4 分钟：上一棒刚启动这一次、自己还在收尾时，等它结束
             n=0  # 比这次更早、还没结束的运行有几个
             for st in in_progress queued; do  # 正在跑的、排队的
-              c=$(gh api "repos/$REPO/actions/workflows/update-history.yml/runs?status=$st&per_page=50" --jq "[.workflow_runs[]|select(.id < ${{ github.run_id }})]|length") || c=0  # 编号比这次小的（查询失败当作没有：万一多出一条接力，下次交接时会自动只剩一条）
+              c=$(gh api "repos/$REPO/actions/workflows/update-history.yml/runs?status=$st&per_page=50" --jq "[.workflow_runs[]|select(.id < $GITHUB_RUN_ID)]|length") || c=0  # 编号比这次小的（查询失败当作没有：万一多出一条接力，下次交接时会自动只剩一条）
               n=$((n+c))  # 累加
             done
             if [ "$n" = 0 ]; then echo "run=true" >> "$GITHUB_OUTPUT"; echo "接上接力，开始抓取"; exit 0; fi  # 没有更早的运行：这次接力
             sleep 15  # 15 秒后再看
           done
           echo "已经有更早的运行在接力，这次不用跑"  # 正常结束（不算失败）
-      - uses: actions/checkout@v4  # 取出仓库代码
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1：取出仓库代码（保留推送用的凭据，循环里要推送数据）
         if: steps.guard.outputs.run == 'true'
-      - uses: actions/setup-python@v5  # 深度思考用的 Python 3.11（TensorFlow 2.15 和 tensorflow-addons 0.23 支持的版本）
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0：深度思考用的 Python 3.11（TensorFlow 2.15 和 tensorflow-addons 0.23 支持的版本）
         if: steps.guard.outputs.run == 'true'
         with:  # 参数
           python-version: "3.11"  # 版本
           cache: pip  # 缓存下载的依赖
-          cache-dependency-path: scripts/requirements.txt  # 依赖清单
-      - name: 安装深度思考的依赖  # TensorFlow 2.15（CPU 版）、tensorflow-addons 0.23、numpy 1.24.3（版本固定）
+          cache-dependency-path: scripts/requirements.lock  # 依赖清单（完整锁定的那份）
+      - name: 安装深度思考的依赖  # TensorFlow 2.15（CPU 版）、tensorflow-addons 0.23、numpy 1.24.3，连同它们用到的全部库，版本和校验码都固定
         if: steps.guard.outputs.run == 'true'
-        run: python -m pip install -q -r scripts/requirements.txt  # 安装
+        run: |  # 校验码对不上就拒绝安装；只装现成的安装包，不运行源码包的安装脚本
+          python -m pip install -q --require-hashes --only-binary :all: -r scripts/requirements.lock
       - name: 检查网站上的数据是不是最新的  # 上次发布如果失败（GitHub Pages 偶尔出错），网站会一直停在旧数据，这里发现了就重新发布
         if: steps.guard.outputs.run == 'true'
         run: |  # 多行脚本
-          owner=$(echo "${{ github.repository_owner }}" | tr 'A-Z' 'a-z')  # 网址里的用户名是小写
+          owner=$(echo "$GITHUB_REPOSITORY_OWNER" | tr 'A-Z' 'a-z')  # 网址里的用户名是小写
+          live="$RUNNER_TEMP/live.json"  # 下载到临时目录，不放进仓库的文件夹
           for f in web/data/*.json; do  # 每个开奖数据文件
-            url="https://$owner.github.io/${{ github.event.repository.name }}/data/$(basename "$f")?v=${{ github.run_id }}"  # 网站上的同一个文件（加参数，绕过缓存）
-            if ! curl -fsS --retry 3 -o live.json "$url" || ! cmp -s live.json "$f"; then  # 下载不到或者不一样
+            url="https://$owner.github.io/${GITHUB_REPOSITORY#*/}/data/$(basename "$f")?v=$GITHUB_RUN_ID"  # 网站上的同一个文件（加参数，绕过缓存）
+            if ! curl -fsS --proto =https --max-filesize 20000000 --retry 3 -o "$live" "$url" || ! cmp -s "$live" "$f"; then  # 下载不到或者不一样（只走 https，最多 20 MB）
               echo "::warning::网站上的 $(basename "$f") 不是最新的，重新发布"  # 提醒
               gh workflow run static.yml --ref main --repo "$REPO"  # 启动发布
               exit 0  # 发布一次就够了
@@ -73,15 +77,15 @@ jobs:  # 任务
           start=$(git rev-parse HEAD)  # 这次运行开始时的版本
           while :; do  # 每 5 分钟一轮
             git pull -q --rebase origin main || echo "::warning::拉取 main 失败，用当前版本继续"  # 先接上 main 最新的提交（期间可能合并了 PR）
-            if ! git diff --quiet "$start" HEAD -- .github/workflows/update-history.yml scripts/requirements.txt; then  # 工作流或依赖改了（合并了 PR）：这次运行装的环境是旧的
+            if ! git diff --quiet "$start" HEAD -- .github/workflows/update-history.yml scripts/requirements.txt scripts/requirements.lock; then  # 工作流或依赖改了（合并了 PR）：这次运行装的环境是旧的
               echo "工作流或深度思考的依赖更新了，提前交给新版本的运行接力"; break  # 马上接力，新的运行按新版本安装和运行
             fi
-            code=0; timeout 600 python -u scripts/update_history.py || code=$?  # 抓取、校验、写入（只用 Python 标准库；最多 10 分钟）
+            code=0; env -u GH_TOKEN timeout 600 python -u scripts/update_history.py || code=$?  # 抓取、校验、写入（只用 Python 标准库；最多 10 分钟；不把令牌传给 Python）
             if [ "$code" = 124 ]; then echo "::warning::抓取超过 10 分钟（网络太慢），5 分钟后再试"; code=75  # 当作暂时的问题
             elif [ "$code" = 75 ]; then echo "::warning::暂时连不上 500.com，5 分钟后再试"  # 暂时的问题
             elif [ "$code" != 0 ]; then echo "::error::更新开奖历史失败（退出码 $code），5 分钟后再试"; fi  # 校验不通过、数据太久没更新等
             last=$code  # 记下结果
-            dcode=0; timeout 900 python -u scripts/deep_think.py || dcode=$?  # 开奖数据或算法变了就重新训练模型、算出深度思考（约 1 分钟，最多 15 分钟；都没变时一秒就结束）
+            dcode=0; env -u GH_TOKEN timeout 900 python -u scripts/deep_think.py || dcode=$?  # 开奖数据或算法变了就重新训练模型、算出深度思考（约 1 分钟，最多 15 分钟；都没变时一秒就结束；不把令牌传给 Python）
             if [ "$dcode" != 0 ]; then echo "::error::深度思考计算失败（退出码 $dcode），5 分钟后再试"; last=$dcode; fi  # 网页会提示“还在计算”，不会显示旧结果
             if [ -n "$(git status --porcelain -- web/data)" ]; then  # 开奖数据或深度思考结果有变化
               msg="更新深度思考结果"; if ! git diff --quiet -- web/data/ssq.json web/data/dlt.json; then msg="更新开奖历史 $(TZ=Asia/Shanghai date +%F)"; fi  # 有新开奖时提交说明带上日期

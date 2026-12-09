@@ -1,4 +1,5 @@
-// 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、按钮状态
+// 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、按钮状态
+// 安全：页面上所有文字都用 textContent 写入，不拼 HTML（不用 innerHTML），数据文件里即使混进了 HTML 也只会当作普通文字
 const resultInner=document.getElementById("result-inner") // 结果内容元素
 const typeInputs=document.querySelectorAll('input[name="type"]') // 两个彩种单选框
 let isRolling=false // 是否正在生成号码
@@ -17,7 +18,7 @@ document.querySelectorAll(".segmented").forEach(ctl=>{ // 每个分段控件
     void thumb.offsetWidth // 读取一次布局，强制浏览器应用上一步，才能重新播放动画
     thumb.classList.add("morph") // 加回类，播放液态拉伸动画
     if(!isRolling){ // 不在生成中时（换了彩种或选号方式，旧号码不再对应）
-      resultInner.innerHTML='' // 清空结果
+      resultInner.textContent="" // 清空结果
       resultInner.className="result-inner" // 去掉深度思考的样式
       showPickGhosts(false) // 一注卡片放回空球（个数按当前彩种）
     }
@@ -71,14 +72,43 @@ function randomIndexWork(max){ // 取 [0,max) 的无偏随机整数，按“落�
   }
   return {index:Math.floor(x/size),x,rejected} // 落在第几段（从 0 数）、随机数、作废的数；x/2^32 就是落点在整条上的位置
 }
+function pad2(n){ // 号码补零成两位
+  return String(n).padStart(2,"0") // 例如 7 → 07
+}
 function createBall(n,color){ // 创建一个号码球
   const span=document.createElement("span") // 外层：球
   span.className=`ball ${color}` // 球的样式：ball 加颜色（red 或 blue）
   const num=document.createElement("span") // 内层：数字
   num.className="ball-num" // 数字的样式（按字形居中）
-  num.textContent=String(n).padStart(2,"0") // 补零成两位数
+  num.textContent=pad2(n) // 补零成两位数
   span.appendChild(num) // 数字放进球里
   return span // 返回这个球
+}
+function processWindow(titleText){ // 新建过程窗口（深度思考、随机选号共用）：清空结果区，放上标题行和正文，返回标题和正文
+  resultInner.textContent="" // 清空结果区
+  resultInner.className="result-inner deep" // 过程窗口的样式
+  resultInner.scrollTop=0 // 滚回顶部
+  const head=document.createElement("div") // 标题行
+  head.className="deep-head" // 样式
+  const dot=document.createElement("span") // 圆点（进行中闪动）
+  dot.className="deep-dot" // 样式
+  const title=document.createElement("span") // 标题
+  title.className="deep-title" // 样式
+  title.textContent=titleText // 例如“深度思考中”
+  head.append(dot,title) // 圆点和标题
+  const log=document.createElement("div") // 过程正文
+  log.className="deep-log" // 样式
+  resultInner.append(head,log) // 放进结果区
+  return {title,log} // 标题（完成后改字）、正文
+}
+function showMessage(text){ // 结果区只显示一句提示（出错时用）
+  resultInner.textContent="" // 清空
+  resultInner.className="result-inner" // 普通样式
+  const p=document.createElement("div") // 提示
+  p.className="deep-p" // 样式
+  p.style.alignSelf="stretch" // 占满宽度
+  p.textContent=text // 提示内容
+  resultInner.appendChild(p) // 显示
 }
 function logScroller(log){ // 过程窗口的滚动：新内容出来时自动滚到最新一行；手指往上翻看时不再自动滚动（不会被拽回），滑回底部后继续跟随；上下还有内容时边缘渐隐
   let stick=true,auto=-1 // 是否跟随最新内容、程序自己滚到的位置
