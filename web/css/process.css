@@ -89,6 +89,27 @@
   font-weight:700; /* 加粗 */
   margin-right:6px; /* 和正文的间距 */
 }
+.deep-bar { /* 深度思考每步下面的进度条：槽 */
+  height:4px; /* 细条 */
+  margin:-2px 0 8px; /* 紧贴上面那句话，和下一步隔开 */
+  border-radius:2px; /* 圆头 */
+  background-color:rgba(127,127,127,.18); /* 不支持 color-mix 的旧浏览器：浅灰（下一行支持时覆盖） */
+  background-color:color-mix(in srgb,var(--primary) 16%,transparent); /* 支持时用淡主题色 */
+  overflow:hidden; /* 走过的部分不超出圆角 */
+}
+.deep-bar i { /* 走过的部分 */
+  display:block; /* 块 */
+  height:100%; /* 和槽一样高 */
+  border-radius:inherit; /* 圆头 */
+  background:linear-gradient(90deg,var(--primary),var(--liquid-2)); /* 靛到紫的渐变 */
+  transform:scaleX(0); /* 一开始是 0 */
+  transform-origin:left; /* 从左往右走 */
+  transition:transform .6s cubic-bezier(.2,.7,.3,1); /* 走动的动画（时长由脚本按每步设定） */
+}
+.deep-bar.fail i { /* 核对没通过 */
+  background:var(--text-sub); /* 变灰 */
+  opacity:.45; /* 淡一点 */
+}
 /* 一注卡片：表单和过程窗口之间单独一块玻璃卡片，只放选出的一注（随机选号、深度思考都是） */
 .pick-box { /* 一注卡片 */
   flex-shrink:0; /* 不被压缩 */
