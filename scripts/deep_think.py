@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # 深度思考（在 GitHub Actions 里云端计算）：照 GitHub 上星标最多的彩票预测项目 zepen/predict_Lottery_ticket 的做法，
 # 用它同样的 TensorFlow 2.15 + tensorflow-addons 0.23 搭模型、训练、预测，结果写进 web/data/deep-ssq.json、deep-dlt.json。
-# 训练、预测在这里，思考过程的文字和自我检查在 deep_text.py，都在云端完成；网页只把结果照原样显示出来，不在手机上计算：
+# 训练、预测在这里，给网页的结论（下一期的期号、模型的说法、自我检查）在 deep_text.py，都在云端完成；
+# 网页不计算，只从云端获取开奖历史和这份结果，核对两边对得上，再给出号码：
 # 同一份开奖数据，所有设备看到的结果完全一样；开出新一期后，工作流（接力循环）重新计算。
-# 只改了思考过程的文字（deep_text.py）时，按已经算好的结果重写文字，不重新训练，号码不变。
+# 只改了结论的写法（deep_text.py）时，按已经算好的结果重写，不重新训练，号码不变。
 # 原项目的做法（config.py、modeling.py、run_train_model.py、run_predict.py）：
 #   数据：500.com 全部历史，新的一期在前；号码减 1 当类别
 #   样本（create_data）：第 i 行是答案，后面 3 行（更早的 3 期，新的在前）是输入；样本数 = 期数 − 4
@@ -22,7 +23,7 @@ import warnings  # 关掉无关的警告
 from datetime import date, datetime, timedelta, timezone  # 日期
 from pathlib import Path  # 文件路径
 
-from deep_text import think  # 写思考过程和自我检查
+from deep_text import summary  # 给网页的结论和自我检查
 
 ROOT = Path(__file__).resolve().parent.parent  # 仓库根目录
 DATA = ROOT / "web" / "data"  # 开奖数据和结果所在的目录
@@ -58,11 +59,11 @@ def algo_version():  # 算法版本：这个脚本和依赖清单的散列；改
     return file_version("deep_think.py", "requirements.txt")
 
 
-def text_version():  # 文字版本：deep_text.py 的散列；只改了文字时按已算好的结果重写，不重新训练
+def text_version():  # 结论写法的版本：deep_text.py 的散列；只改了写法时按已算好的结果重写，不重新训练
     return file_version("deep_text.py")
 
 
-SAME_MODEL = {"5daffd990d0a"}  # 模型完全一样的旧算法版本：上一版的文字还写在这个脚本里，拆出去以后散列变了，但不用重新训练
+SAME_MODEL = {"5daffd990d0a", "345e322c45b8"}  # 模型完全一样的旧算法版本：只是这个脚本里写文字的部分改了，散列变了，但不用重新训练
 
 
 def build(kind, S, C):  # 照原项目 modeling.py 搭模型：kind 为 crf（LstmWithCRFModel）或 lstm3（SignalLstmModel）
@@ -160,13 +161,14 @@ def run_game(key, version, text):  # 一种彩票：需要时重新计算，返�
     if out.exists():  # 已有结果
         old = json.loads(out.read_text("utf-8"))  # 读出来
         if old.get("latest") == draws[0][0] and old.get("count") == len(draws) and old.get("algo") in {version, *SAME_MODEL}:  # 数据和模型都没变
-            if old.get("algo") == version and old.get("text") == text:  # 文字也没变
+            if old.get("algo") == version and old.get("text") == text:  # 写法也没变
                 print(f"{game['name']}：深度思考已是最新（第 {draws[0][0]} 期）")  # 提示
                 return False  # 不用重算
-            old["algo"], old["text"] = version, text  # 只改了文字：记下新版本
-            old["steps"], old["ok"] = think(game, old)  # 按已经算好的结果重写思考过程（号码不变）
+            old["algo"], old["text"] = version, text  # 只改了写法：记下新版本
+            old.pop("steps", None)  # 去掉旧版写好的思考过程（现在由网页按核对结果写）
+            old.update(summary(game, old))  # 按已经算好的结果重写结论（号码不变）
             save(out, old)  # 写入
-            print(f"{game['name']}：思考过程已按新的写法重写（第 {draws[0][0]} 期，号码不变）")  # 提示
+            print(f"{game['name']}：结论已按新的写法重写（第 {draws[0][0]} 期，号码不变）")  # 提示
             return True
     if "tf" not in globals():  # 第一次需要计算
         load_tf()  # 载入 TensorFlow
@@ -174,14 +176,14 @@ def run_game(key, version, text):  # 一种彩票：需要时重新计算，返�
     red = run_ball("crf", kr, mr, [[n - 1 for n in d[2]] for d in draws])  # 红球：LSTM + CRF
     blue = run_ball("crf" if kb > 1 else "lstm3", kb, mb, [[n - 1 for n in d[3]] for d in draws])  # 蓝球：一个号用三层 LSTM，两个号用 LSTM + CRF
     result = {
-        "game": key, "name": game["name"], "algo": version, "text": text,  # 彩种、算法版本、文字版本
+        "game": key, "name": game["name"], "algo": version, "text": text,  # 彩种、算法版本、结论写法的版本
         "latest": draws[0][0], "count": len(draws), "first": draws[-1][1], "last": draws[0][1],  # 用到的数据：最新期号、期数、起止日期
         "latestDraw": {"red": draws[0][2], "blue": draws[0][3]}, "next": next_draw(draws[0][1], game["weekdays"]),  # 最新一期的号码、下一期预计的开奖日期
         "trainDraws": int(len(draws) * SPLIT), "testDraws": len(draws) - int(len(draws) * SPLIT),  # 训练、检验用的期数
         "red": red, "blue": blue,  # 红球、蓝球的结果
         "computed": datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M"),  # 计算时间（北京时间）
     }
-    result["steps"], result["ok"] = think(game, result)  # 思考过程和自我检查也在云端写好
+    result.update(summary(game, result))  # 给网页的结论和自我检查也在云端写好
     save(out, result)  # 写入
     print(f"{game['name']}：第 {draws[0][0]} 期之后的深度思考已算好：红 {red['pred']} 蓝 {blue['pred']}")  # 提示
     return True
