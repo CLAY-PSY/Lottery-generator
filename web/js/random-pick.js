@@ -15,7 +15,7 @@ async function generateRandom(){ // 随机选号
     const reds=[],blues=[] // 抽出的红球、蓝球
     const draw=(M,k,picked)=>{ // 在后台抽号（窗口里只讲规则，不写抽号过程）
       const pool=Array.from({length:M},(_,i)=>i+1) // 号码池
-      for(let j=0;j<k;j++) picked.push(pool.splice(randomIndexWork(pool.length).index,1)[0]) // 加密随机数落在第几个区间（分不匀的尾部作废重取），取出对应号码，移出号码池（无放回）
+      for(let j=0;j<k;j++) picked.push(pool.splice(randomIndex(pool.length),1)[0]) // 加密随机数落在第几个区间（分不匀的尾部作废重取），取出对应号码，移出号码池（无放回）
     }
     draw(Mr,kr,reds) // 抽红球
     draw(Mb,kb,blues) // 抽蓝球

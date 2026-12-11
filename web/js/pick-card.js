@@ -1,9 +1,9 @@
 // 两种彩票的规则；中间的一注卡片：空球（依次呼吸）和填上号码
 const DEEP_RULES={ // 两种彩票的规则
-  ssq:{name:"双色球",red:[6,33],blue:[1,16],drawDays:[2,4,0]}, // 双色球：6 红（1～33）+ 1 蓝（1～16）；每周二、四、日开奖（0 是周日）
-  dlt:{name:"大乐透",red:[5,35],blue:[2,12],drawDays:[1,3,6]}, // 大乐透：5 红（1～35）+ 2 蓝（1～12）；每周一、三、六开奖
+  ssq:{name:"双色球",red:[6,33],blue:[1,16]}, // 双色球：6 红（1～33）+ 1 蓝（1～16）
+  dlt:{name:"大乐透",red:[5,35],blue:[2,12]}, // 大乐透：5 红（1～35）+ 2 蓝（1～12）
 }
-const pickLine=document.getElementById("pick-line") // 深度思考的一注
+const pickLine=document.getElementById("pick-line") // 中间的一注（随机选号、深度思考共用）
 function showPickGhosts(thinking){ // 一注的位置先放空球（红球、蓝球个数按当前彩种）；thinking 为 true 时空球依次呼吸
   const rule=DEEP_RULES[getType()],[kr]=rule.red,[kb]=rule.blue // 红球、蓝球个数
   pickLine.textContent="" // 清空

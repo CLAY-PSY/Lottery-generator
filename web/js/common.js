@@ -60,17 +60,13 @@ document.querySelectorAll(".segmented").forEach(ctl=>{ // 每个分段控件
 })() // 立即执行函数结束
 // 加密随机数（随机选号用）
 const randomWord=new Uint32Array(1) // 存放一个 32 位随机数的缓冲区，重复使用
-function randomIndexWork(max){ // 取 [0,max) 的无偏随机整数，按“落点”算：把 0～2^32 的随机数平均分成 max 段，随机数落在第几段就是第几个
+function randomIndex(max){ // 取 [0,max) 的无偏随机整数，按“落点”算：把 0～2^32 的随机数平均分成 max 段，随机数落在第几段就是第几个
   const size=Math.floor(0x100000000/max),limit=size*max // 每段一样宽（size 个数）；limit 以上是分不匀的尾部，落在那里要重取
-  const rejected=[] // 落在尾部、作废的数
-  let x // 加密随机数
   for(;;){ // 直到取到可用的数
     crypto.getRandomValues(randomWord) // 浏览器的加密随机数生成器
-    x=randomWord[0] // 0～4294967295 之间的整数
-    if(x<limit) break // 可用
-    rejected.push(x) // 落在尾部，作废重取
-  }
-  return {index:Math.floor(x/size),x,rejected} // 落在第几段（从 0 数）、随机数、作废的数；x/2^32 就是落点在整条上的位置
+    const x=randomWord[0] // 0～4294967295 之间的整数
+    if(x<limit) return Math.floor(x/size) // 可用：落在第几段（从 0 数）
+  } // 落在尾部的作废，重取
 }
 function pad2(n){ // 号码补零成两位
   return String(n).padStart(2,"0") // 例如 7 → 07

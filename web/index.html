@@ -88,10 +88,10 @@ SOFTWARE.
     </div> <!-- 按钮组结束 -->
   </div> <!-- 表单卡片结束 -->
   <div class="pick-box glass" id="pick-box"> <!-- 一注卡片（玻璃）：只放选出的一注；下面的卡片显示选号过程 -->
-    <div class="pick-line" id="pick-line" aria-live="polite" aria-label="选出的一注"></div> <!-- 一注号码：还没选时是空球 -->
+    <div class="pick-line" id="pick-line" role="status" aria-live="polite" aria-label="选出的一注"></div> <!-- 一注号码：还没选时是空球；读屏软件当作状态区，选出后整注读一遍（没有角色的 div 不能加 aria-label） -->
   </div> <!-- 一注卡片结束 -->
   <div class="result-box glass"> <!-- 结果卡片（玻璃） -->
-    <div class="result-inner" id="result-inner" aria-live="polite" aria-label="选号过程"></div> <!-- 选号过程：随机选号写出每个球怎么抽出来，深度思考写出思考过程 -->
+    <div class="result-inner" id="result-inner" role="log" aria-live="polite" aria-label="选号过程"></div> <!-- 选号过程：两种方式都分五步逐字写出（随机选号讲规则，深度思考讲核对）；读屏软件当作按顺序增加的记录 -->
   </div> <!-- 结果卡片结束 -->
 </div> <!-- 页面内容容器结束 -->
 <script src="js/gestures.js" defer></script> <!-- 禁止页面缩放（手机、平板、电脑一套规则）：双击、两指捏合、触控板捏合、Ctrl＋滚轮；过程窗口随时能滑；生成号码时页面其他地方不能拖 -->
