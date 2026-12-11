@@ -1,4 +1,4 @@
-// 深度思考：获取数据 → 核对数据 → 核对号码 → 读取预测 → 给出结果，五步在结果框里一步一行，逐字打出；每行都不换行，五行正好占满结果框；
+// 深度思考：获取数据 → 核对数据 → 核对号码 → 读取预测 → 自我检查，五步在结果框里一步一行，逐字打出；每行都不换行，五行正好占满结果框；
 // 走完后号码直接出现在中间的卡片上
 // 训练和预测在 GitHub Actions 里云端完成（scripts/deep_think.py）：TensorFlow 神经网络，红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF。
 // 网页不做任何计算，只核对：云端结果是不是按最新一期算的、开奖号码对不对得上、号码个数和范围对不对：
@@ -44,7 +44,7 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
   resultInner.setAttribute("aria-busy","true") // 告诉读屏软件内容正在变化，先不播报
   const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时文字整句出现，不停顿
   const {title,log}=processWindow("深度思考中") // 过程窗口：标题行 + 正文
-  fitSteps(log,[["第五步｜给出结果","号码个数和范围正确，全部通过。"],["第四步｜读取预测","预测的期号对不上，请再试一次。"]]) // 一步一行、五行占满结果框；按最长的两句定字号，屏幕窄时字调小，每句都不换行
+  fitSteps(log,[["第四步｜读取预测","预测的期号对不上，请再试一次。"],["第二步｜核对数据","云端结果是按第 2026142 期算的"],["第五步｜自我检查","号码个数和范围正确 没有重复"]]) // 一步一行、五行占满结果框；按可能写出的最长几句（含没通过时的）定字号，屏幕窄时字调小，每句都不换行
   const {follow}=logScroller(log) // 有新内容时滚到最新一行（往上翻看时不拽回），并更新上下渐隐
   const TYPE_MS=45,PAUSE_MS=300 // 每 45 毫秒打出一个字；每打完一句停 0.3 秒（五步一共 5 秒左右，和随机选号差不多）
   const row=(label,text)=>new Promise(resolve=>{ // 新起一步：加粗的小标题，后面把这一步的话一个字一个字打出来，打完停一下
@@ -98,8 +98,8 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
         `第 ${issue} 期开奖号码一致`,()=>[`第 ${issue} 期开奖号码对不上`,"核对没通过"])
       &&await step("第四步｜读取预测",1+kr+kb,i=>i?Number.isInteger(pred(i-1)):nextOk, // 预测的期号，再一个一个读出预测的号码
         `神经网络预测第 ${deep.nextIssue} 期`,i=>[i?"预测结果不完整，请再试一次。":"预测的期号对不上，请再试一次。","核对没通过"])
-      &&await step("第五步｜给出结果",kr+kb+1,i=>i<kr+kb?inRange(i):deep.ok===true&&deep.red.pred.length===kr&&deep.blue.pred.length===kb, // 每个号码的范围和重复，最后是个数和云端的自我检查
-        "号码个数和范围正确，全部通过。",()=>["有一项没通过，请再试一次。","核对没通过"])
+      &&await step("第五步｜自我检查",kr+kb+1,i=>i<kr+kb?inRange(i):deep.ok===true&&deep.red.pred.length===kr&&deep.blue.pred.length===kb, // 每个号码的范围和重复，最后是个数和云端的自我检查
+        "号码个数和范围正确 没有重复",()=>["有一项没通过，请再试一次。","核对没通过"])
     if(passed){ // 全部通过
       title.textContent="已深度思考" // 标题改成已完成
       showPick({red:deep.red.pred,blue:deep.blue.pred}) // 号码直接出现在中间的卡片上（按模型输出的顺序）
