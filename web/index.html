@@ -47,7 +47,7 @@ SOFTWARE.
 <link rel="stylesheet" href="css/layout.css"> <!-- 页面布局：背景画布、内容容器、主屏幕 App 的修正、状态栏、标题 -->
 <link rel="stylesheet" href="css/glass.css"> <!-- 液态玻璃材质：半透明、背景模糊、高光描边、触摸发光 -->
 <link rel="stylesheet" href="css/controls.css"> <!-- 表单卡片和分段控件（彩种、选号方式）：滑块、液态拉伸动画、按住和禁用状态 -->
-<link rel="stylesheet" href="css/process.css"> <!-- 过程窗口（深度思考、随机选号共用）和中间的一注卡片：标题行、过程（深度思考逐句淡入，随机选号逐字写出）、空球、弹出动画 -->
+<link rel="stylesheet" href="css/process.css"> <!-- 过程窗口（深度思考、随机选号共用）和中间的一注卡片：标题行、逐字写出的过程、空球、弹出动画 -->
 <link rel="stylesheet" href="css/buttons.css"> <!-- 按钮：生成号码、保存图片 -->
 <link rel="stylesheet" href="css/balls.css"> <!-- 结果卡片和号码球；小屏幕时缩小 -->
 <link rel="stylesheet" href="css/landscape.css"> <!-- 横屏：标题在上，选择和结果左右并排 -->
@@ -97,8 +97,8 @@ SOFTWARE.
 <script src="js/gestures.js" defer></script> <!-- 禁止页面缩放（手机、平板、电脑一套规则）：双击、两指捏合、触控板捏合、Ctrl＋滚轮；过程窗口随时能滑；生成号码时页面其他地方不能拖 -->
 <script src="js/common.js" defer></script> <!-- 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、按钮状态 -->
 <script src="js/pick-card.js" defer></script> <!-- 两种彩票的规则；中间的一注卡片：空球（依次呼吸）和填上号码 -->
-<script src="js/random-pick.js" defer></script> <!-- 随机选号：和深度思考一样分步写出过程（思路、准备号码池、生成随机数、抽红球、抽蓝球、自我检查），过程中不显示抽中的号码，抽完后一注一起填上 -->
-<script src="js/deep-think.js" defer></script> <!-- 深度思考：神经网络（红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF）在云端训练和预测；网页从云端获取数据、核对、给出结果（进度条按真实的下载和核对进度走），所有设备结果一样 -->
+<script src="js/random-pick.js" defer></script> <!-- 随机选号：和深度思考一样分五步逐字写出过程（准备号码池、生成随机数、抽红球、抽蓝球、自我检查），一步一行，过程中不显示抽中的号码，抽完后一注一起填上 -->
+<script src="js/deep-think.js" defer></script> <!-- 深度思考：神经网络（红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF）在云端训练和预测；网页从云端获取数据、核对、给出结果（五步逐字打出，一步一行），所有设备结果一样 -->
 <script src="js/save-image.js" defer></script> <!-- 保存图片：把中间的一注画成图片；iPhone、iPad 弹出预览长按保存，其他设备直接下载 -->
 <script src="js/liquid-glass.js" defer></script> <!-- 液态背景和玻璃：WebGL 画液体和玻璃面板，不支持时用 2D 兜底；跟随深浅模式和减弱动态效果 -->
 <script src="js/main.js" defer></script> <!-- 启动：绑定两个按钮，一注卡片先放空球，注册离线缓存 -->
