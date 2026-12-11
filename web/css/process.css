@@ -1,5 +1,5 @@
-/* 过程窗口（深度思考、随机选号共用）和中间的一注卡片：标题行、过程（深度思考逐句淡入，随机选号逐字写出）、空球、弹出动画 */
-/* 过程窗口（深度思考、随机选号共用）：标题行 + 过程（深度思考逐句淡入，随机选号逐字写出），结束后标题改成“已深度思考”“已随机选号”，过程留在窗口里可以上下滑动回看 */
+/* 过程窗口（深度思考、随机选号共用）和中间的一注卡片：标题行、逐字写出的过程、空球、弹出动画 */
+/* 过程窗口（深度思考、随机选号共用）：标题行 + 逐字写出的过程，五步一步一行、正好占满；结束后标题改成“已深度思考”“已随机选号”，过程留在窗口里 */
 .result-inner.deep { /* 深度思考模式下的结果区 */
   position:relative; /* 给左侧竖线定位 */
   gap:5px; /* 标题行和正文之间留 5px（结果区内容高 180px：标题行 14px + 5px + 正文 161px） */
@@ -84,49 +84,17 @@
   font-weight:700; /* 加粗 */
   margin-right:6px; /* 和正文的间距 */
 }
-.deep-bar { /* 深度思考每步下面的进度条：槽 */
-  height:4px; /* 细条 */
-  margin:-2px 0 8px; /* 紧贴上面那句话，和下一步隔开 */
-  border-radius:2px; /* 圆头 */
-  background-color:rgba(127,127,127,.18); /* 不支持 color-mix 的旧浏览器：浅灰（下一行支持时覆盖） */
-  background-color:color-mix(in srgb,var(--primary) 16%,transparent); /* 支持时用淡主题色 */
-  overflow:hidden; /* 走过的部分不超出圆角 */
-}
-.deep-bar i { /* 走过的部分 */
-  display:block; /* 块 */
-  height:100%; /* 和槽一样高 */
-  border-radius:inherit; /* 圆头 */
-  background:linear-gradient(90deg,var(--primary),var(--liquid-2)); /* 靛到紫的渐变 */
-  transform:scaleX(0); /* 一开始是 0 */
-  transform-origin:left; /* 从左往右走 */
-  transition:transform .12s linear; /* 跟着真实进度走：每次只把两次进度之间补平，不自己往前跑 */
-}
-.deep-bar.fail i { /* 核对没通过 */
-  background:var(--text-sub); /* 变灰 */
-  opacity:.45; /* 淡一点 */
-}
-/* 深度思考的五步：行高、间距固定，五步 + 五条进度条正好占满结果框的正文区（161px：5×19 + 5×4 + 5×3 + 4×7.5 = 160px）；
-   字号由脚本按屏幕宽度调（最长的一句也不换行），行高固定，字小了也一样占满 */
+/* 五步（深度思考、随机选号都是）：一步一行，不换行；行高固定 32px，五行 160px，正好占满结果框的正文区（161px）；
+   字号由脚本按屏幕宽度调（最长的一行也放得下），行高不变，字小了也一样占满 */
 .deep-log.steps { /* 五步的正文 */
-  line-height:19px; /* 每行固定 19px */
+  line-height:32px; /* 每行 32px，字在这一行里上下居中 */
 }
-.deep-log.steps .deep-p { /* 每一步的话 */
-  margin:0 0 3px; /* 和下面的进度条隔 3px */
+.deep-log.steps .deep-p { /* 每一步 */
+  margin:0; /* 行和行之间不另外留空（行高已经把五行平均分开） */
+  white-space:nowrap; /* 不换行 */
 }
 .deep-log.steps .deep-step { /* 小标题 */
   margin-right:5px; /* 和后面的话隔 5px */
-}
-.deep-log.steps .deep-bar { /* 每一步下面的进度条 */
-  margin:0 0 7.5px; /* 和下一步隔 7.5px */
-}
-.deep-log.steps .deep-bar:last-child { /* 最后一条 */
-  margin-bottom:0; /* 下面不留空，不会多出一截要滚动 */
-}
-.deep-fade { /* 深度思考的小标题、进度条和每一句话：由透明渐渐变清楚，不逐字打出（时长和 deep-think.js 里的 FADE 一样） */
-  animation:deep-fade .5s ease-out; /* 0.5 秒淡入 */
-}
-@keyframes deep-fade { /* 淡入 */
-  from {opacity:0;} /* 从透明开始，渐渐变成原样 */
 }
 /* 一注卡片：表单和过程窗口之间单独一块玻璃卡片，只放选出的一注（随机选号、深度思考都是） */
 .pick-box { /* 一注卡片 */
@@ -169,8 +137,6 @@
 }
 @media (prefers-reduced-motion: reduce) { /* 减弱动态效果时 */
   .deep-dot, /* 思考中的闪动圆点、 */
-  .deep-fade, /* 深度思考的文字和进度条（直接出现）、 */
   .pick-line .ghost, /* 一注的空球、 */
   .pick-line .ball.reveal {animation:none;} /* 一注的号码不做动画 */
-  .deep-bar i {transition:none;} /* 进度条直接跳到当前进度 */
 }

@@ -101,6 +101,25 @@ function processWindow(titleText){ // 新建过程窗口（深度思考、随机
   resultInner.append(head,log) // 放进结果区
   return {title,log} // 标题（完成后改字）、正文
 }
+function fitSteps(log,lines){ // 过程分五步写（深度思考、随机选号都是）：一步一行，五行正好占满结果框；量出最长的一行，放不下就按比例把字调小，每行都不换行
+  log.classList.add("steps") // 一步一行的排版（行高固定，五行正好占满结果框，见 process.css）
+  const probe=document.createElement("p") // 量宽度用的一行
+  probe.className="deep-p" // 和正文一样的样式
+  probe.style.cssText="position:absolute;visibility:hidden;white-space:nowrap" // 不显示、不换行
+  log.appendChild(probe) // 放进去才量得出来
+  const room=log.clientWidth-parseFloat(getComputedStyle(log).paddingLeft)-2 // 一行能放多宽（留 2px 余量）
+  let need=0 // 最长的一行要多宽
+  for(const [label,text] of lines){ // 每一行：加粗的小标题 + 话
+    const b=document.createElement("b") // 小标题
+    b.className="deep-step" // 样式
+    b.textContent=label // 例如“第一步｜获取数据”
+    probe.textContent="" // 清空
+    probe.append(b,text) // 换成这一行
+    need=Math.max(need,probe.getBoundingClientRect().width) // 记下最宽的
+  }
+  probe.remove() // 量完拿掉
+  if(need>room) log.style.fontSize=`${Math.max(8,12.5*room/need).toFixed(2)}px` // 放不下：按比例把字调小（最小 8px）
+}
 function showMessage(text){ // 结果区只显示一句提示（出错时用）
   resultInner.textContent="" // 清空
   resultInner.className="result-inner" // 普通样式
