@@ -44,7 +44,7 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
   resultInner.setAttribute("aria-busy","true") // 告诉读屏软件内容正在变化，先不播报
   const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时文字整句出现，不停顿
   const {title,log}=processWindow("深度思考中") // 过程窗口：标题行 + 正文
-  fitSteps(log,[["第四步｜读取预测","预测的期号对不上，请再试一次。"],["第二步｜核对数据","云端结果是按第 2026142 期算的"],["第五步｜自我检查","号码个数和范围正确 没有重复"]]) // 一步一行、五行占满结果框；按可能写出的最长几句（含没通过时的）定字号，屏幕窄时字调小，每句都不换行
+  fitSteps(log,[["第四步｜读取预测","预测的期号对不上，请再试一次。"],["第二步｜核对数据","第 2026143 期还在计算，请稍后"],["第五步｜自我检查","号码个数和范围正确 没有重复"]]) // 一步一行、五行占满结果框；按可能写出的最长几句（含没通过时的）定字号，屏幕窄时字调小，每句都不换行
   const {follow}=logScroller(log) // 有新内容时滚到最新一行（往上翻看时不拽回），并更新上下渐隐
   const TYPE_MS=45,PAUSE_MS=300 // 每 45 毫秒打出一个字；每打完一句停 0.3 秒（五步一共 5 秒左右，和随机选号差不多）
   const row=(label,text)=>new Promise(resolve=>{ // 新起一步：加粗的小标题，后面把这一步的话一个字一个字打出来，打完停一下
@@ -92,7 +92,7 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
     const inRange=j=>{const [list,k,top]=j<kr?[deep.red.pred,j,mr]:[deep.blue.pred,j-kr,mb],x=list[k];return Number.isInteger(x)&&x>=1&&x<=top&&list.indexOf(x)===k} // 第 j 个号码在范围内、前面没有重复
     const passed= // 后面四步，一步没通过就停下
       await step("第二步｜核对数据",count+1,i=>i<count?goodDraw(draws[i],i):deep.latest===issue&&deep.count===count, // 每一期开奖历史，最后核对云端结果是不是按最新一期算的
-        `云端结果是按第 ${issue} 期算的`,i=>i<count?["开奖历史有错误，请联网再试","核对没通过"] // 开奖历史本身有错
+        `云端结果按第 ${issue} 期算`,i=>i<count?["开奖历史有错误，请联网再试","核对没通过"] // 开奖历史本身有错
           :deep.latest>issue?["开奖历史不是最新，请联网再试","核对没通过"]:[`第 ${issue} 期还在计算，请稍后`,"云端还在计算"]) // 开奖历史是旧的（联网失败时用了上次读到的），或者开出新一期、云端还在算
       &&await step("第三步｜核对号码",kr+kb,i=>cloud.length===kr+kb&&cloud[i]===(i<kr?red[i]:blue[i-kr]), // 云端用的开奖号码和开奖历史一个一个对
         `第 ${issue} 期开奖号码一致`,()=>[`第 ${issue} 期开奖号码对不上`,"核对没通过"])
