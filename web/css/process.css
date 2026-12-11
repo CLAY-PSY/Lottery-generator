@@ -99,7 +99,7 @@
   background:linear-gradient(90deg,var(--primary),var(--liquid-2)); /* 靛到紫的渐变 */
   transform:scaleX(0); /* 一开始是 0 */
   transform-origin:left; /* 从左往右走 */
-  transition:transform .6s cubic-bezier(.2,.7,.3,1); /* 走动的动画（时长由脚本按每步设定） */
+  transition:transform .12s linear; /* 跟着真实进度走：每次只把两次进度之间补平，不自己往前跑 */
 }
 .deep-bar.fail i { /* 核对没通过 */
   background:var(--text-sub); /* 变灰 */
@@ -165,4 +165,5 @@
   .deep-dot, /* 思考中的闪动圆点、 */
   .pick-line .ghost, /* 一注的空球、 */
   .pick-line .ball.reveal {animation:none;} /* 一注的号码不做动画 */
+  .deep-bar i {transition:none;} /* 进度条直接跳到当前进度 */
 }
