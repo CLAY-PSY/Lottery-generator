@@ -1,4 +1,4 @@
-// 深度思考：获取数据 → 核对数据 → 核对号码 → 读取预测 → 给出结果，五步在结果框里各一句话，每步下面一条进度条，正好占满结果框；
+// 深度思考：获取数据 → 核对数据 → 核对号码 → 读取预测 → 给出结果，五步在结果框里各一句话（整句淡入，不逐字打出），每步下面一条进度条，正好占满结果框；
 // 走完后号码直接出现在中间的卡片上
 // 训练和预测在 GitHub Actions 里云端完成（scripts/deep_think.py）：TensorFlow 神经网络，红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF。
 // 网页不做任何计算，只核对：云端结果是不是按最新一期算的、开奖号码对不对得上、号码个数和范围对不对：
@@ -58,14 +58,14 @@ function checkDeep(deep){ // 检查深度思考结果文件的格式，不对就
     &&deep.red&&deep.blue&&Array.isArray(deep.red.pred)&&Array.isArray(deep.blue.pred) // 预测的号码
   if(!ok) throw new Error("深度思考结果不完整") // 文件有问题
 }
-async function generateDeep(){ // 深度思考：五步在下面的结果框里逐字打出，每步下面一条真实进度的进度条，完成后号码直接出现在中间的卡片里
+async function generateDeep(){ // 深度思考：五步在下面的结果框里逐句淡入，每步下面一条真实进度的进度条，完成后号码直接出现在中间的卡片里
   if(isRolling) return // 正在生成就忽略
   const type=getType(),rule=DEEP_RULES[type],[kr,mr]=rule.red,[kb,mb]=rule.blue // 开始时的彩种和规则：红球、蓝球的个数和范围
   isRolling=true // 标记为生成中
   showPickGhosts(true) // 一注的位置：空球呼吸，表示正在想
   toggleButtons(true) // 禁用按钮和切换
   resultInner.setAttribute("aria-busy","true") // 告诉读屏软件内容正在变化，先不播报
-  const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时文字整句出现、核对不分帧，不停顿
+  const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时文字直接出现（不淡入）、核对不分帧，不停顿
   const {title,log}=processWindow("深度思考中") // 过程窗口：标题行 + 正文
   log.classList.add("steps") // 五步 + 进度条的排版（行高、间距固定，正好占满结果框）
   const probe=document.createElement("p") // 量一下最长的一句有多宽：屏幕窄时把字调小，每句都不换行
@@ -81,31 +81,27 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
   if(need>room) log.style.fontSize=`${Math.max(9.5,12.5*room/need).toFixed(2)}px` // 放不下：按比例把字调小（最小 9.5px）
   const {follow}=logScroller(log) // 有新内容时滚到最新一行（往上翻看时不拽回），并更新上下渐隐
   const frames=k=>quick?Promise.resolve():new Promise(resolve=>{const f=()=>--k>0?requestAnimationFrame(f):resolve();requestAnimationFrame(f)}) // 等 k 帧（减弱动态效果时不等）
-  const row=label=>{ // 新起一步：先只出现加粗的小标题，返回把这一步的话一个字一个字打出来的方法（每秒约 30 个字）
+  const FADE=500 // 一句话淡入用的时间（毫秒），和 process.css 里 .deep-fade 的动画一样长
+  const row=label=>{ // 新起一步：加粗的小标题淡入，返回让这一步的话整句淡入的方法
     const p=document.createElement("p") // 一段
     p.className="deep-p" // 样式
     const b=document.createElement("b") // 小标题
-    b.className="deep-step" // 样式
+    b.className="deep-step deep-fade" // 样式；淡入
     b.textContent=label // 例如“第一步｜获取数据”
-    const body=document.createElement("span") // 这句话
+    const body=document.createElement("span") // 这句话（先空着）
     p.append(b,body) // 小标题和这句话
     log.appendChild(p) // 放进结果框
     follow() // 滚到最新一行
-    return text=>new Promise(resolve=>{ // 打出这一步的话
-      if(quick){body.textContent=text;follow();resolve();return} // 减弱动态效果：整句出现
-      const start=performance.now() // 开始打字的时间
-      const tick=now=>{ // 每一帧
-        const shown=Math.min(text.length,Math.floor((now-start)/33)+1) // 每 33 毫秒多一个字
-        body.textContent=text.slice(0,shown);follow() // 显示
-        if(shown<text.length) requestAnimationFrame(tick) // 没打完继续
-        else setTimeout(resolve,120) // 打完停一下
-      }
-      requestAnimationFrame(tick) // 开始
-    })
+    return text=>{ // 写出这一步的话：整句一次写好，由透明渐渐变清楚（不逐字打出）
+      body.textContent=text // 整句
+      body.className="deep-fade" // 淡入（减弱动态效果时直接出现）
+      follow() // 滚到最新一行
+      return quick?Promise.resolve():new Promise(resolve=>setTimeout(resolve,FADE+120)) // 等淡入完再停一下（减弱动态效果时不等）
+    }
   }
-  const bar=()=>{ // 在这一步下面加一条进度条，返回设置进度的方法
+  const bar=()=>{ // 在这一步下面加一条进度条（和小标题一起淡入），返回设置进度的方法
     const track=document.createElement("div") // 进度条的槽
-    track.className="deep-bar" // 样式
+    track.className="deep-bar deep-fade" // 样式；淡入
     track.setAttribute("role","progressbar") // 告诉读屏软件这是进度条
     track.setAttribute("aria-valuemin","0") // 最小
     track.setAttribute("aria-valuemax","100") // 最大
@@ -128,15 +124,15 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
     }
     return -1 // 全部通过
   }
-  const step=async(label,n,check,pass,fail)=>{ // 一步：小标题 → 进度条跟着核对走 → 打出结论；fail(i) 给出第 i 项没通过时的 [话, 标题]
+  const step=async(label,n,check,pass,fail)=>{ // 一步：小标题 → 进度条跟着核对走 → 结论淡入；fail(i) 给出第 i 项没通过时的 [话, 标题]
     const say=row(label),b=bar() // 小标题、进度条
     await frames(2) // 进度条先画出来
     const bad=await runChecks(b,n,check) // 逐项核对
-    if(bad<0){await say(pass);return true} // 全部通过：打出结论
+    if(bad<0){await say(pass);return true} // 全部通过：结论淡入
     b.fail() // 进度条变灰
     const [text,head]=fail(bad) // 没通过的原因、标题
     title.textContent=head // 标题改成没通过
-    await say(text) // 打出原因
+    await say(text) // 原因淡入
     return false // 停在这一步
   }
   let loaded=false // 数据读到没有
@@ -148,8 +144,8 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
       loadHistory(type,text=>{hist.feed(text);show1()}).then(d=>{hist.total=hist.seen=d.draws.length;show1();return d}), // 开奖历史：边下载边数期数
       loadJSON(`data/deep-${type}.json`).then(d=>{deepDone=true;show1();return d}), // 深度思考结果（很小，一下就完）
     ])
-    loading.catch(()=>{}) // 打字期间就失败的，等下面 await 时再处理
-    await say1("正在从云端获取最新训练数据") // 打字的同时在下载
+    loading.catch(()=>{}) // 淡入期间就失败的，等下面 await 时再处理
+    await say1("正在从云端获取最新训练数据") // 和小标题、进度条一起淡入，同时在下载
     const [data,deep]=await loading // 等下载完（进度条走满）
     loaded=true // 读到了
     await frames(8) // 让走满的进度条画出来
