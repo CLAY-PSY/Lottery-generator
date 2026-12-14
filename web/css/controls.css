@@ -3,7 +3,7 @@
   border-radius:var(--radius-outer); /* 外圆角（与控件圆角同心） */
   padding:var(--pad); /* 内边距 */
 }
-.segmented { /* 分段控件（彩种切换） */
+.segmented { /* 分段控件（彩种、选号方式） */
   position:relative; /* 建立定位上下文，供滑块定位 */
   display:grid; /* 用网格布局 */
   grid-template-columns:1fr 1fr; /* 两个选项各占一半 */
@@ -64,7 +64,7 @@
   }
 }
 @supports (translate:0) { /* 支持独立的 translate 属性时 */
-  .segmented-thumb.morph { /* 切换彩种时的滑块 */
+  .segmented-thumb.morph { /* 切换彩种或选号方式时的滑块 */
     animation:lg-morph .55s ease; /* 播放液态拉伸动画 */
   }
 }

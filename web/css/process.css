@@ -45,7 +45,9 @@
   opacity:.6; /* 比文字淡，又能看清 */
   pointer-events:none; /* 不挡点击和滑动 */
 }
-.deep-log { /* 思考过程正文 */
+/* 五步（深度思考、随机选号都是）：一步一行，不换行；行高固定 32px，五行 160px，正好占满结果框的正文区（161px）；
+   字号由脚本按屏幕宽度调（最长的一行也放得下），行高不变，字小了也一样占满 */
+.deep-log { /* 思考过程正文：五步，一步一行 */
   flex:1 1 auto; /* 占满标题行下面的空间 */
   min-height:0; /* 允许比内容矮（才能滚动） */
   align-self:stretch; /* 占满宽度 */
@@ -57,8 +59,8 @@
   -ms-touch-action:pan-y; /* 旧版 IE/Edge 的同一属性 */
   scrollbar-width:none; /* 不显示滚动条 */
   padding-left:13px; /* 给左侧竖线留位置，正文和标题文字左对齐（圆点 7px + 间距 6px） */
-  font-size:12.5px; /* 字号 */
-  line-height:1.5; /* 行高 */
+  font-size:12.5px; /* 字号（最长的一行放不下时，由脚本按比例调小） */
+  line-height:32px; /* 每行 32px，字在这一行里上下居中 */
   color:var(--text-main); /* 文字颜色 */
   text-shadow:var(--label-glow); /* 文字光晕 */
 }
@@ -77,23 +79,14 @@
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 18px,#000 calc(100% - 18px),transparent); /* 上下各 18px 渐隐（Safari） */
   mask-image:linear-gradient(to bottom,transparent,#000 18px,#000 calc(100% - 18px),transparent); /* 上下各 18px 渐隐 */
 }
-.deep-p { /* 思考过程的一段 */
-  margin:0 0 6px; /* 段落间距 */
+.deep-p { /* 一行：过程里的一步，或者出错时的一句提示 */
+  margin:0; /* 不另外留空（过程里行高已经把五行平均分开） */
 }
-.deep-step { /* 每段开头加粗的小标题，例如“第二步｜核对数据” */
-  font-weight:700; /* 加粗 */
-  margin-right:6px; /* 和正文的间距 */
-}
-/* 五步（深度思考、随机选号都是）：一步一行，不换行；行高固定 32px，五行 160px，正好占满结果框的正文区（161px）；
-   字号由脚本按屏幕宽度调（最长的一行也放得下），行高不变，字小了也一样占满 */
-.deep-log.steps { /* 五步的正文 */
-  line-height:32px; /* 每行 32px，字在这一行里上下居中 */
-}
-.deep-log.steps .deep-p { /* 每一步 */
-  margin:0; /* 行和行之间不另外留空（行高已经把五行平均分开） */
+.deep-log .deep-p { /* 过程里的每一步 */
   white-space:nowrap; /* 不换行 */
 }
-.deep-log.steps .deep-step { /* 小标题 */
+.deep-step { /* 每步开头加粗的小标题，例如“第二步｜核对数据” */
+  font-weight:700; /* 加粗 */
   margin-right:5px; /* 和后面的话隔 5px */
 }
 /* 一注卡片：表单和过程窗口之间单独一块玻璃卡片，只放选出的一注（随机选号、深度思考都是） */
@@ -105,13 +98,7 @@
 .pick-line { /* 一注号码 */
   display:flex; /* 横排 */
   justify-content:center; /* 居中 */
-  height:34px; /* 球的直径 */
-}
-.pick-line .ball { /* 一注里的号码球：比默认的 28px 大一点，更醒目 */
-  width:34px; /* 宽 */
-  height:34px; /* 高 */
-  margin:0 4px; /* 左右各留 4px */
-  font-size:1rem; /* 字号 */
+  height:34px; /* 球的直径（球的大小见 balls.css） */
 }
 .ball.ghost { /* 还没算出来的球：只有淡淡的颜色和一圈细边 */
   background:none; /* 不要球的渐变 */
