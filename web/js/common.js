@@ -1,4 +1,4 @@
-// 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、按钮状态
+// 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、逐字打出、按钮状态
 // 安全：页面上所有文字都用 textContent 写入，不拼 HTML（不用 innerHTML），数据文件里即使混进了 HTML 也只会当作普通文字
 const resultInner=document.getElementById("result-inner") // 结果内容元素
 const typeInputs=document.querySelectorAll('input[name="type"]') // 两个彩种单选框
@@ -80,7 +80,7 @@ function createBall(n,color){ // 创建一个号码球
   span.appendChild(num) // 数字放进球里
   return span // 返回这个球
 }
-function processWindow(titleText){ // 新建过程窗口（深度思考、随机选号共用）：清空结果区，放上标题行和正文，返回标题和正文
+function processWindow(){ // 新建过程窗口（深度思考、随机选号共用）：清空结果区，放上标题行和正文，返回标题和正文（标题先空着，由调用的地方逐字打出）
   resultInner.textContent="" // 清空结果区
   resultInner.className="result-inner deep" // 过程窗口的样式
   resultInner.scrollTop=0 // 滚回顶部
@@ -88,9 +88,8 @@ function processWindow(titleText){ // 新建过程窗口（深度思考、随机
   head.className="deep-head" // 样式
   const dot=document.createElement("span") // 圆点（进行中闪动）
   dot.className="deep-dot" // 样式
-  const title=document.createElement("span") // 标题
+  const title=document.createElement("span") // 标题，例如“深度思考中”（标题行高度固定，空着时不会跳动）
   title.className="deep-title" // 样式
-  title.textContent=titleText // 例如“深度思考中”
   head.append(dot,title) // 圆点和标题
   const log=document.createElement("div") // 过程正文
   log.className="deep-log" // 样式
@@ -116,14 +115,42 @@ function fitSteps(log,lines){ // 过程分五步写（深度思考、随机选�
   probe.remove() // 量完拿掉
   if(need>room) log.style.fontSize=`${Math.max(8,12.5*room/need).toFixed(2)}px` // 放不下：按比例把字调小（最小 8px）
 }
-function showMessage(text){ // 结果区只显示一句提示（出错时用）
+function typeOut(parts,ms,follow,start=performance.now()){ // 逐字打出（标题、小标题、每句话、提示都用它）：parts 是 [[元素, 字], …]，按顺序一个字一个字写进各自的元素，从 start 时刻起一共用 ms 毫秒；
+  // ms 不大于 0 时（减弱动态效果）一下子写完。返回 {done, finish}：done 在全部写完时兑现；finish() 立刻写完（设备慢、下一句该开始了还没写完时用）
+  const total=parts.reduce((sum,[,text])=>sum+text.length,0) // 一共几个字
+  let shown=-1,resolve // 已经显示了几个字（-1：还没开始）；写完时调用
+  const done=new Promise(r=>resolve=r) // 全部写完
+  const show=n=>{ // 显示前 n 个字
+    if(n===shown) return // 和上次一样，不用重写
+    shown=n // 记下
+    let left=n // 还能显示几个字
+    for(const [el,text] of parts){ // 每个元素显示轮到它的那几个字（前一段写完才轮到下一段）
+      const part=text.slice(0,Math.min(text.length,left)) // 这个元素该显示的字
+      if(el.textContent!==part) el.textContent=part // 有变化才写（写完的小标题不再重写）
+      left=Math.max(0,left-text.length) // 剩下的字留给后面的元素
+    }
+    if(follow) follow() // 滚到最新一行
+    if(n===total) resolve() // 写完了
+  }
+  const finish=()=>show(total) // 立刻写完
+  if(!(ms>0)||!total){finish();return {done,finish}} // 不用动画或没有字：一下子写完
+  show(0) // 先清空
+  const tick=now=>{ // 每一帧
+    if(shown===total) return // 已经写完（被 finish 补全了）
+    show(Math.min(total,Math.max(0,Math.ceil(total*(now-start)/ms)))) // 按时间该显示到第几个字（掉帧时直接跳到该到的位置）
+    if(shown<total) requestAnimationFrame(tick) // 没写完继续
+  }
+  requestAnimationFrame(tick) // 开始
+  return {done,finish} // 写完的 Promise、立刻写完的函数
+}
+function showMessage(text,ms){ // 结果区只显示一句提示（出错时用），逐字打出：一共用 ms 毫秒（0 时一下子写完）；返回写完的 Promise
   resultInner.textContent="" // 清空
   resultInner.className="result-inner" // 普通样式
   const p=document.createElement("div") // 提示
   p.className="deep-p" // 样式
   p.style.alignSelf="stretch" // 占满宽度
-  p.textContent=text // 提示内容
-  resultInner.appendChild(p) // 显示
+  resultInner.appendChild(p) // 放进结果区
+  return typeOut([[p,text]],ms).done // 逐字打出提示
 }
 function logScroller(log){ // 过程窗口的滚动：新内容出来时自动滚到最新一行；手指往上翻看时不再自动滚动（不会被拽回），滑回底部后继续跟随；上下还有内容时边缘渐隐
   let stick=true,auto=-1 // 是否跟随最新内容、程序自己滚到的位置
