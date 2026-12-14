@@ -18,15 +18,15 @@
   gap:10px; /* 行间距（过程窗口里是 5px，见 process.css） */
 }
 /* 号码球：带高光的着色玻璃珠 */
-.ball { /* 号码球 */
-  width:28px; /* 宽度 */
-  height:28px; /* 高度 */
+.ball { /* 号码球（只出现在中间的一注卡片里） */
+  width:34px; /* 宽度：直径 34px，醒目 */
+  height:34px; /* 高度 */
   margin:0 4px; /* 左右各留 4px */
   border-radius:50%; /* 圆形 */
   display:inline-flex; /* 行内 flex，让数字居中 */
   align-items:center; /* 垂直居中 */
   justify-content:center; /* 水平居中 */
-  font-size:.85rem; /* 字号 */
+  font-size:1rem; /* 字号 */
   font-weight:600; /* 粗体 */
   color:#fff; /* 白色数字 */
   text-shadow:0 1px 1px rgba(0,0,0,.18); /* 数字下方淡淡的阴影 */
@@ -47,7 +47,7 @@
 @media (max-width:360px) { /* 屏幕宽度不超过 360px 时 */
   :root {--ctl-h:42px;--pad:8px;} /* 控件和内边距缩小 */
   .pick-line {height:30px;} /* 一注的行高跟着缩小 */
-  .pick-line .ball {width:30px;height:30px;margin:0 3px;font-size:.85rem;} /* 一注的球缩小到 30px */
+  .ball {width:30px;height:30px;margin:0 3px;font-size:.85rem;} /* 一注的球缩小到 30px */
   button, /* 按钮、 */
   .segmented label {font-size:.9rem;} /* 选项文字的字号缩小 */
 }

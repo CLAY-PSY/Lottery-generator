@@ -96,8 +96,7 @@ function processWindow(){ // 新建过程窗口（深度思考、随机选号共
   resultInner.append(head,log) // 放进结果区
   return {title,log} // 标题（完成后改字）、正文
 }
-function fitSteps(log,lines){ // 过程分五步写（深度思考、随机选号都是）：一步一行，五行正好占满结果框；量出最长的一行，放不下就按比例把字调小，每行都不换行
-  log.classList.add("steps") // 一步一行的排版（行高固定，五行正好占满结果框，见 process.css）
+function fitSteps(log,lines){ // 过程分五步写（深度思考、随机选号都是）：一步一行，行高固定，五行正好占满结果框（见 process.css）；量出最长的一行，放不下就按比例把字调小，每行都不换行
   const probe=document.createElement("p") // 量宽度用的一行
   probe.className="deep-p" // 和正文一样的样式
   probe.style.cssText="position:absolute;visibility:hidden;white-space:nowrap" // 不显示、不换行
