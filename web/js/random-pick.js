@@ -1,4 +1,4 @@
-// 随机选号：和深度思考一样分五步讲规则（准备号码、加密随机、抽红球号、抽蓝球号、自我检查），一步一行、逐字写出，五行正好占满结果框；
+// 随机选号：和深度思考一样分五步讲规则（准备号码、加密随机、抽红球号、抽蓝球号、自我检查），一步一行、逐字写出（标题、小标题也是），五行正好占满结果框；
 // 不写抽号过程、不显示抽中的号码，抽完后一注一起填上
 const RANDOM_MS=5000 // 随机选号的过程一共 5 秒
 async function generateRandom(){ // 随机选号
@@ -11,7 +11,7 @@ async function generateRandom(){ // 随机选号
     const quick=matchMedia("(prefers-reduced-motion: reduce)").matches // 减弱动态效果时整行出现、不停顿
     const t0=performance.now() // 开始时间
     const at=ms=>quick||t0+ms<=performance.now()?Promise.resolve():new Promise(resolve=>setTimeout(resolve,t0+ms-performance.now())) // 等到开始后第 ms 毫秒（已经过了就不等）
-    const {title,log}=processWindow("随机选号中") // 和深度思考一样的过程窗口：标题行 + 正文
+    const {title,log}=processWindow() // 和深度思考一样的过程窗口：标题行 + 正文
     const reds=[],blues=[] // 抽出的红球、蓝球
     const draw=(M,k,picked)=>{ // 在后台抽号（窗口里只讲规则，不写抽号过程）
       const pool=Array.from({length:M},(_,i)=>i+1) // 号码池
@@ -29,48 +29,36 @@ async function generateRandom(){ // 随机选号
     ]
     fitSteps(log,plan) // 一步一行、五行占满结果框；按最长的一行定字号，屏幕窄时字调小，每行都不换行
     const {follow}=logScroller(log) // 有新内容时滚到最新一行，并更新上下渐隐
-    const line=label=>{ // 新起一行：加粗的小标题 + 正文
+    const line=(label,text)=>{ // 新起一行：加粗的小标题 + 正文，返回要逐字打出的两段（先小标题，再正文）
       const p=document.createElement("p") // 一行
       p.className="deep-p" // 样式
       const b=document.createElement("b") // 小标题
       b.className="deep-step" // 样式
-      b.textContent=label // 文字
       const body=document.createElement("span") // 正文
       p.append(b,body) // 放进这一行
       log.appendChild(p) // 放进窗口
-      follow() // 滚到最新
-      return body // 正文
+      return [[b,label],[body,text]] // 小标题、正文
     }
-    // 排时间：按字数分配，全部加起来正好 5 秒（最后留一点停顿）
-    const weight=([,text])=>60+text.length*10 // 每行占的时间（相对值）
-    const total=plan.reduce((sum,s)=>sum+weight(s),0),scale=(RANDOM_MS-200)/total // 缩放到 5 秒
+    // 排时间：标题、五步、最后的“已随机选号”都逐字打出，按字数分配，全部加起来正好 5 秒（每句打完留一点停顿）
+    const weight=text=>60+text.length*10 // 每句占的时间（相对值）：停顿 + 字数
+    const sorted=list=>[...list].sort((x,y)=>x-y) // 从小到大排
+    const steps=[ // 依次打出的每一句：[这句的字（排时间用）, 新起这一句并返回要打的 [元素, 字]]
+      ["随机选号中",()=>[[title,"随机选号中"]]], // 标题
+      ...plan.map(([label,text])=>[label+text,()=>line(label,text)]), // 五步，一步一行：小标题 + 正文
+      ["已随机选号",()=>{showPick({red:sorted(reds),blue:sorted(blues)});return [[title,"已随机选号"]]}], // 抽完：一注一起填上（一个个弹出来），同时标题改成已完成（不显示用时）
+    ]
+    const scale=RANDOM_MS/steps.reduce((sum,[text])=>sum+weight(text),0) // 缩放到正好 5 秒
     showPickGhosts(true) // 一注卡片先全是空球，抽号时依次呼吸
-    let clock=0,finishPrev=()=>{} // 已经排到第几毫秒；把上一行立刻写完的函数
-    for(const s of plan){ // 一行一行写：每行按排好的时刻开始，不等动画，设备慢时总时长也不被拖长
-      const dur=weight(s)*scale,start=clock // 这一行占多久、从第几毫秒开始
-      clock+=dur // 下一行的开始时刻
-      await at(start) // 等到这一行开始
-      finishPrev() // 上一行如果还没写完（设备慢、掉帧），直接补全
-      finishPrev=()=>{} // 清空
-      // 一个字一个字写出来
-      const [label,text]=s,body=line(label) // 小标题、正文；新起一行
-      if(quick){body.textContent=text;follow();continue} // 减弱动态效果：整行出现
-      let done=false // 写完没有
-      const typeMs=dur-120,s0=t0+start // 写字用多久（留一点停顿）、按排好的时刻算进度
-      const tick=now=>{ // 每一帧
-        if(done) return // 已经补全了
-        const n=Math.min(text.length,Math.ceil(text.length*(now-s0)/typeMs)) // 按时间该显示到第几个字
-        body.textContent=text.slice(0,n);follow() // 显示
-        if(n<text.length) requestAnimationFrame(tick);else done=true // 没写完继续
-      }
-      requestAnimationFrame(tick) // 开始写
-      finishPrev=()=>{if(!done){done=true;body.textContent=text;follow()}} // 下一行开始时还没写完就补全
+    let clock=0,prev=null // 已经排到第几毫秒；上一句
+    for(const [text,begin] of steps){ // 一句一句写：每句按排好的时刻开始，不等动画，设备慢时总时长也不被拖长
+      const dur=weight(text)*scale,start=clock // 这一句占多久、从第几毫秒开始
+      clock+=dur // 下一句的开始时刻
+      await at(start) // 等到这一句开始
+      if(prev) prev.finish() // 上一句如果还没写完（设备慢、掉帧），直接补全
+      prev=typeOut(begin(),quick?0:dur-120,follow,t0+start) // 一个字一个字写出来，按排好的时刻算进度，留 0.12 秒停顿（减弱动态效果时一下子写完）
     }
-    await at(RANDOM_MS-200) // 全部写完
-    finishPrev() // 最后一行补全
-    showPick({red:[...reds].sort((x,y)=>x-y),blue:[...blues].sort((x,y)=>x-y)}) // 一注一起填上（一个个弹出来）
     await at(RANDOM_MS) // 正好 5 秒
-    title.textContent="已随机选号" // 标题改成已完成（不显示用时）
+    prev.finish() // 最后一句补全
     resultInner.classList.add("deep-done") // 抽完了（过程留在窗口里）
   }catch(error){ // 出错时
     console.warn("随机选号失败:",error) // 在控制台记录
