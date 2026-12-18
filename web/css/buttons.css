@@ -13,6 +13,7 @@ button { /* 按钮 */
   font-size:1rem; /* 字号 */
   font-weight:600; /* 粗体 */
   font-family:inherit; /* 字体跟随页面（按钮默认不继承） */
+  white-space:nowrap; /* 字不折行（按钮再窄也是一行） */
   border-radius:calc(var(--ctl-h) / 2); /* 胶囊形圆角 */
   border:none; /* 去掉默认边框 */
   background:var(--glass-spec),var(--glass-bg-strong); /* 镜面反光叠在较实的玻璃底色上 */

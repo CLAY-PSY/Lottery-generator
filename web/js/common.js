@@ -96,23 +96,31 @@ function processWindow(){ // 新建过程窗口（深度思考、随机选号共
   resultInner.append(head,log) // 放进结果区
   return {title,log} // 标题（完成后改字）、正文
 }
+let refitSteps=null // 当前过程窗口重新调字号的函数：转屏、窗口变宽变窄后要重新调，不然原来的字号放不下，行尾会被切掉
+addEventListener("resize",()=>{if(refitSteps) refitSteps()}) // 窗口尺寸变化时（包括转屏）重新调
 function fitSteps(log,lines){ // 过程分五步写（深度思考、随机选号都是）：一步一行，行高固定，五行正好占满结果框（见 process.css）；量出最长的一行，放不下就按比例把字调小，每行都不换行
-  const probe=document.createElement("p") // 量宽度用的一行
-  probe.className="deep-p" // 和正文一样的样式
-  probe.style.cssText="position:absolute;visibility:hidden;white-space:nowrap" // 不显示、不换行
-  log.appendChild(probe) // 放进去才量得出来
-  const room=log.clientWidth-parseFloat(getComputedStyle(log).paddingLeft)-2 // 一行能放多宽（留 2px 余量）
-  let need=0 // 最长的一行要多宽
-  for(const [label,text] of lines){ // 每一行：加粗的小标题 + 话
-    const b=document.createElement("b") // 小标题
-    b.className="deep-step" // 样式
-    b.textContent=label // 例如“第一步｜获取数据”
-    probe.textContent="" // 清空
-    probe.append(b,text) // 换成这一行
-    need=Math.max(need,probe.getBoundingClientRect().width) // 记下最宽的
+  const fit=()=>{ // 按现在的宽度调字号
+    if(!log.isConnected){refitSteps=null;return} // 这个窗口已经被换掉了
+    log.style.fontSize="" // 先恢复样式表里的字号（12.5px）再量
+    const probe=document.createElement("p") // 量宽度用的一行
+    probe.className="deep-p" // 和正文一样的样式
+    probe.style.cssText="position:absolute;visibility:hidden;white-space:nowrap" // 不显示、不换行
+    log.appendChild(probe) // 放进去才量得出来
+    const room=log.clientWidth-parseFloat(getComputedStyle(log).paddingLeft)-2 // 一行能放多宽（留 2px 余量）
+    let need=0 // 最长的一行要多宽
+    for(const [label,text] of lines){ // 每一行：加粗的小标题 + 话
+      const b=document.createElement("b") // 小标题
+      b.className="deep-step" // 样式
+      b.textContent=label // 例如“第一步｜获取数据”
+      probe.textContent="" // 清空
+      probe.append(b,text) // 换成这一行
+      need=Math.max(need,probe.getBoundingClientRect().width) // 记下最宽的
+    }
+    probe.remove() // 量完拿掉
+    if(need>room) log.style.fontSize=`${Math.max(8,12.5*room/need).toFixed(2)}px` // 放不下：按比例把字调小（最小 8px）
   }
-  probe.remove() // 量完拿掉
-  if(need>room) log.style.fontSize=`${Math.max(8,12.5*room/need).toFixed(2)}px` // 放不下：按比例把字调小（最小 8px）
+  fit() // 先调一次
+  refitSteps=fit // 窗口尺寸变化时再调
 }
 function typeOut(parts,ms,follow,start=performance.now()){ // 逐字打出（标题、小标题、每句话、提示都用它）：parts 是 [[元素, 字], …]，按顺序一个字一个字写进各自的元素，从 start 时刻起一共用 ms 毫秒；
   // ms 不大于 0 时（减弱动态效果）一下子写完。返回 {done, finish}：done 在全部写完时兑现；finish() 立刻写完（设备慢、下一句该开始了还没写完时用）

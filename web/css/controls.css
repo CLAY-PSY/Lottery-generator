@@ -26,6 +26,7 @@
   justify-content:center; /* 文字水平居中 */
   font-size:1rem; /* 字号 */
   font-weight:500; /* 中等字重 */
+  white-space:nowrap; /* 字不折行 */
   color:var(--text-sub); /* 未选中时用次要文字颜色 */
   text-shadow:var(--label-glow); /* 文字光晕：液体随机流过时保证看得清 */
   cursor:pointer; /* 鼠标显示为手形 */
