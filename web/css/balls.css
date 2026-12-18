@@ -3,12 +3,15 @@
   border-radius:var(--radius-outer); /* 外圆角 */
   padding:14px; /* 内边距 */
   width:100%; /* 宽度铺满 */
-  height:210px; /* 固定高度：正好放下标题行和五行过程 */
+  height:210px; /* 固定高度：正好放下标题行和五行过程（横屏时屏幕太矮会变矮，见 landscape.css） */
   overflow-y:hidden; /* 超出部分裁掉 */
   flex-shrink:0; /* 不被压缩 */
+  display:flex; /* 结果内容按 flex 占满卡片（不用百分比高度：卡片变矮时内容也跟着变矮） */
+  flex-direction:column; /* 纵向 */
 }
 .result-inner { /* 结果内容 */
-  height:100%; /* 占满结果卡片的内容区 */
+  flex:1 1 auto; /* 占满结果卡片的内容区 */
+  min-height:0; /* 卡片变矮时跟着变矮 */
   overflow:hidden; /* 内容不超出卡片；过程放不下时由里面的正文滚动（不能滚动卡片本身：卡片的高光描边会跟着移位） */
   display:flex; /* 用 flex 布局 */
   flex-direction:column; /* 纵向排列：标题行、过程正文 */
@@ -44,7 +47,8 @@
 }
 .red {background:radial-gradient(circle at 32% 26%,var(--red-hi) 0%,var(--red) 55%,var(--red-lo) 100%);} /* 红球：左上偏高光的径向渐变 */
 .blue {background:radial-gradient(circle at 32% 26%,var(--blue-hi) 0%,var(--blue) 55%,var(--blue-lo) 100%);} /* 蓝球：左上偏高光的径向渐变 */
-@media (max-width:360px) { /* 屏幕宽度不超过 360px 时 */
+/* 屏幕宽度不超过 360px，或者横屏左右并排而宽度不超过 640px 时（右栏要放下一整注，球太大会把左栏挤窄，按钮的字折成两行） */
+@media (max-width:360px), (orientation:landscape) and (max-height:520px) and (max-width:640px) { /* 窄屏时 */
   :root {--ctl-h:42px;--pad:8px;} /* 控件和内边距缩小 */
   .pick-line {height:30px;} /* 一注的行高跟着缩小 */
   .ball {width:30px;height:30px;margin:0 3px;font-size:.85rem;} /* 一注的球缩小到 30px */

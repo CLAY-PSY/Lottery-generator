@@ -1,18 +1,23 @@
 /* 横屏：标题在上，选择和结果左右并排 */
-/* 横屏时高度不够放下上下排列的内容（页面不能滚动），改为标题在上、选择和结果左右并排 */
+/* 横屏时高度不够放下上下排列的内容（页面不能滚动），改为标题在上、选择和结果左右并排。
+   手机横屏在浏览器里可见高度常常只有 280～340px，连并排也放不下：这时过程窗口变矮（过程在窗口里上下滑，自动跟到最新一行），标题和卡片不会被切掉 */
 @media (orientation:landscape) and (max-height:520px) { /* 横屏且高度不超过 520px 时 */
   .container { /* 内容容器 */
     max-width:820px; /* 最宽 820px */
+    height:100%; /* 和页面一样高：过程窗口能变矮多少按这个高度算 */
     display:grid; /* 改用网格布局 */
     grid-template-columns:1fr 1fr; /* 两栏等宽 */
+    grid-template-rows:auto auto minmax(0,210px); /* 三行：标题、一注、过程窗口（最高 210px，放不下时变矮） */
+    align-content:center; /* 放得下时整体垂直居中 */
     align-items:center; /* 两栏垂直居中对齐 */
     gap:12px 16px; /* 行间距 12px，列间距 16px */
-    padding-top:max(12px, env(safe-area-inset-top)); /* 上方留白减小，并避开安全区 */
-    padding-bottom:max(12px, env(safe-area-inset-bottom)); /* 下方留白减小，并避开安全区 */
+    /* 上下留白：放得下时由上面的整体居中留出（和原来一样），放不下时先让留白变小，最小 4px，再让过程窗口变矮；避开安全区 */
+    padding-top:max(4px, env(safe-area-inset-top)); /* 上方最少留 4px */
+    padding-bottom:max(4px, env(safe-area-inset-bottom)); /* 下方最少留 4px */
   }
-  .form-box {grid-column:1;grid-row:2 / span 2;} /* 表单：左栏 */
+  .form-box {grid-column:1;grid-row:2 / span 2;min-height:0;} /* 表单：左栏（不把一注那一行撑高） */
   .pick-box {grid-column:2;grid-row:2;} /* 一注：右栏上面 */
-  .result-box {grid-column:2;grid-row:3;} /* 过程窗口：右栏下面 */
+  .result-box {grid-column:2;grid-row:3;height:auto;min-height:0;align-self:stretch;} /* 过程窗口：右栏下面，高度跟着第三行 */
   h1 { /* 标题 */
     grid-column:1 / -1; /* 横跨两栏 */
     font-size:1.25rem; /* 字号缩小 */
