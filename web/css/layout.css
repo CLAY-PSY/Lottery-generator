@@ -1,4 +1,4 @@
-/* 页面布局：背景画布、内容容器、主屏幕 App 的修正、状态栏、标题 */
+/* 页面布局：背景画布、内容容器、主屏幕 App 的修正、状态栏、打开时淡出来、标题 */
 .backdrop { /* 2D 兜底背景的容器 */
   position:fixed; /* 固定在视口上，不随内容移动 */
   top:0; /* 贴住顶部 */
@@ -79,6 +79,35 @@ html.ios-app .backdrop { /* 兜底背景 */
     z-index:2; /* 盖在背景和内容上面 */
     pointer-events:none; /* 不接收点击 */
   }
+}
+/* 打开时整个页面从底色里慢慢淡出来：最上面盖一层底色，头几帧画好后（ios-app.js 给根元素加上 page-ready）再让它变透明。
+   不直接改页面内容的透明度：没有 WebGL 时，玻璃的背景模糊在半透明的父元素里不起作用，会在最后突然出现。
+   只是变透明，没有任何移动，减弱动态效果时也一样 */
+body::after { /* 盖在页面上的底色 */
+  content:""; /* 伪元素必须有 content 才会显示 */
+  position:fixed; /* 固定在屏幕上 */
+  top:0; /* 贴住顶部 */
+  left:0; /* 贴住左边 */
+  width:100%; /* 宽度铺满 */
+  height:100vh; /* 高度等于视口（旧浏览器） */
+  height:100lvh; /* 高度等于大视口，盖住 iOS 工具栏区域 */
+  height:calc(100lvh + var(--screen-extra)); /* 主屏幕 App 里再多延伸状态栏的高度 */
+  z-index:3; /* 盖在背景、内容和状态栏渐变上面 */
+  background:var(--bg-page); /* 和页面底色一样 */
+  pointer-events:none; /* 不接收点击：淡出的过程中按钮就能点 */
+  transition:opacity .6s ease-in-out,visibility 0s .6s; /* 0.6 秒变透明，之后不再显示 */
+  animation:page-giveup .6s ease-in-out 5s forwards; /* 保险：脚本不能运行、一直等不到 page-ready 时，5 秒后自己变透明，不会一直盖着 */
+}
+html.ios-app body::after { /* 主屏幕 App 里 */
+  min-height:var(--screen-h); /* 至少铺满整个屏幕 */
+}
+html.page-ready body::after { /* 头几帧画好了 */
+  opacity:0; /* 变透明 */
+  visibility:hidden; /* 透明之后不再显示 */
+  animation:none; /* 不再需要保险 */
+}
+@keyframes page-giveup { /* 自己变透明 */
+  to {opacity:0;visibility:hidden;} /* 完全透明、不显示 */
 }
 h1 { /* 标题 */
   text-align:center; /* 文字居中 */
