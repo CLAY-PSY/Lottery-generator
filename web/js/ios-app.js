@@ -1,4 +1,4 @@
-// 主屏幕 App 的修正：底部不留白边、打开时内容不移动；脚本下载太慢时先显示页面的保险（在最下面）。放在页面最前面加载，第一帧就生效
+// 主屏幕 App 的修正：底部不留白边、打开时内容不移动；打开时页面淡出来，脚本下载太慢时先显示页面的保险（在最下面）。放在页面最前面加载，第一帧就生效
   // iOS 26 主屏幕 App 的问题（WebKit Bug 301108）：页面本身比屏幕矮时，iOS 把可视区域缩短一个状态栏的高度，
   // 固定定位的背景也画到那条边为止，底部露出一条与状态栏等高的空白（灵动岛机型 59px）。
   // 页面原来是 height:100%，而 100% 在这种情况下正好少了状态栏的高度，所以页面“比屏幕矮”。
@@ -42,8 +42,24 @@
     update() // 先算一次
     addEventListener("resize",update) // 旋转屏幕等尺寸变化时重新计算
   })() // 立即执行函数结束
-// 保险：页面平时等全部脚本运行完才显示（index.html 里 main.js 的 blocking="render"），万一有脚本一直下载不到，最多等 4 秒就先显示，不会一直空白
-setTimeout(()=>{ // 4 秒后
-  const last=document.querySelector("script[blocking]") // 让页面等着的那个脚本
-  if(last) last.removeAttribute("blocking") // 不再等它（已经显示了的话没有影响）
-},4000)
+// 打开时页面从底色里淡出来：layout.css 在最上面盖了一层底色（body::after），给根元素加上 page-ready，它就慢慢变透明。
+// 要等头几帧顺畅地画出来再开始：刚打开时显卡要准备液体，头一两帧可能要等几百毫秒，马上开始的话，淡出的前半段就在等待里过去了，看起来还是一下子跳出来
+  ;(function fadeIn(){ // 立即执行（开头的分号不能少：上一段以 })() 结尾，没有分号会被当成接着调用它）
+    const root=document.documentElement // 根元素
+    let first=0,last=0,smooth=0 // 第一帧和上一帧的时间；已经连续几帧顺畅
+    function frame(now){ // 每一帧
+      if(first) smooth=now-last<100?smooth+1:0 // 和上一帧隔不到 0.1 秒算顺畅
+      else first=now // 记下第一帧的时间
+      last=now // 留给下一帧比较
+      if(smooth>1||now-first>1000) root.classList.add("page-ready") // 连续两次顺畅就开始淡出，最多等 1 秒
+      else requestAnimationFrame(frame) // 还没好，等下一帧再看
+    }
+    const start=()=>requestAnimationFrame(frame) // 从下一帧开始看
+    addEventListener("DOMContentLoaded",start) // 全部脚本运行完（下载失败的跳过）就开始
+    // 保险：页面平时等全部脚本运行完才显示（index.html 里 main.js 的 blocking="render"），万一有脚本一直下载不到，最多等 4 秒就先显示，不会一直空白
+    setTimeout(()=>{ // 4 秒后
+      const script=document.querySelector("script[blocking]") // 让页面等着的那个脚本
+      if(script) script.removeAttribute("blocking") // 不再等它（已经显示了的话没有影响）
+      start() // 盖着的底色也淡出（已经淡出了的话没有影响）
+    },4000)
+  })() // 立即执行函数结束

@@ -40,10 +40,10 @@ SOFTWARE.
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2"> <!-- iPhone、iPad 主屏幕图标（180×180）；?v=2 让浏览器换掉缓存里的旧图标 -->
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2"> <!-- 浏览器标签页图标 -->
 <link rel="manifest" href="manifest.webmanifest"> <!-- 网页应用清单：名字、图标、全屏显示（iOS 16.4 起和安卓都读它） -->
-<script src="js/ios-app.js"></script> <!-- 主屏幕 App 的修正：底部不留白边、打开时内容不移动（放在页面最前面，第一帧就生效）；脚本下载太慢时先显示页面 -->
+<script src="js/ios-app.js"></script> <!-- 主屏幕 App 的修正：底部不留白边、打开时内容不移动（放在页面最前面，第一帧就生效）；打开时页面从底色里淡出来；脚本下载太慢时先显示页面 -->
 <title>双色球 / 大乐透 随机选号</title> <!-- 页面标题 -->
 <link rel="stylesheet" href="css/base.css"> <!-- 基础：颜色和尺寸变量（浅色、深色、降低透明度）、页面整体排版、禁止缩放和选中 -->
-<link rel="stylesheet" href="css/layout.css"> <!-- 页面布局：背景画布、内容容器、主屏幕 App 的修正、状态栏、标题 -->
+<link rel="stylesheet" href="css/layout.css"> <!-- 页面布局：背景画布、内容容器、主屏幕 App 的修正、状态栏、打开时淡出来、标题 -->
 <link rel="stylesheet" href="css/glass.css"> <!-- 液态玻璃材质：半透明、背景模糊、高光描边、触摸发光 -->
 <link rel="stylesheet" href="css/controls.css"> <!-- 表单卡片和分段控件（彩种、选号方式）：滑块、液态拉伸动画、按住和禁用状态 -->
 <link rel="stylesheet" href="css/process.css"> <!-- 过程窗口（深度思考、随机选号共用）和中间的一注卡片：标题行、逐字写出的过程、空球、弹出动画 -->
