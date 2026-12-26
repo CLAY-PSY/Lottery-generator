@@ -13,11 +13,12 @@
   const on = (type, fn) => document.addEventListener(type, fn, opt) // 在整个页面上监听
   const stop = (e) => { if (e.cancelable) e.preventDefault() } // 能拦才拦（已经开始滚动的触摸拦不了，硬拦浏览器会报警告）
   const logOf = (e) => (e.target && e.target.closest ? e.target.closest(".deep-log") : null) // 手指按在哪个过程窗口里（不在就是 null）
+  const when = (e) => e.timeStamp || Date.now() // 手指按下、松开的时刻：用浏览器记在事件里的时间，不用“处理到它的时间”——手机正忙时（例如正在画要保存的图片）触摸要排队，马上点的第二下会被当成隔了很久才点的
   const rolling = () => typeof isRolling !== "undefined" && isRolling // 是否正在生成号码（isRolling 在 common.js 里）
   const contain = !!(window.CSS && CSS.supports && CSS.supports("overscroll-behavior", "contain")) // 浏览器认不认“滚到头不带动页面”（iOS 16 以前的 Safari 不认）
 
   let touch = null // 这次触摸：按下的位置和时间、有没有滑过、有没有用两根手指
-  const NONE = { at: 0, x: 0, y: 0, ctl: null } // 没有上一次点
+  const NONE = { at: -Infinity, x: 0, y: 0, ctl: null } // 没有上一次点
   let last = NONE // 上一次“点”：松手的时间、位置、点的是哪个按钮或选项（滑动、两指都不算点）
 
   // Safari（iPhone、iPad、Mac 触控板）捏合缩放有自己的事件：直接拦
@@ -33,7 +34,7 @@
       return // 不再往下处理
     }
     const t = e.touches[0] // 按下的手指
-    touch = { x: t.clientX, y: t.clientY, at: Date.now(), moved: false, multi: false } // 记下按下的位置和时间
+    touch = { x: t.clientX, y: t.clientY, at: when(e), moved: false, multi: false } // 记下按下的位置和时间
   })
 
   on("touchmove", (e) => { // 手指移动
@@ -56,7 +57,7 @@
     const ctl = e.target && e.target.closest ? e.target.closest("button,label") : null // 点的是哪个按钮或选项（都不是就是 null）
     const other = !!ctl && ctl !== last.ctl && (Math.abs(touch.x - last.x) > OTHER_GAP || Math.abs(touch.y - last.y) > OTHER_GAP) // 换了一个按钮或选项（例如点完“大乐透”马上点“深度思考”）：要看位置，不然双击“保存图片”时，第二下会点到刚弹出来的弹窗上
     if (tap && !other && touch.at - last.at < DOUBLE_TAP_MS) stop(e) // 上一次点松手后不到 0.35 秒又按下：是双击，拦掉（不放大，也不会连着触发两次点击）
-    last = tap ? { at: Date.now(), x: touch.x, y: touch.y, ctl } : NONE // 记下这次点；滑动、两指不算，下一次点不会被当成双击
+    last = tap ? { at: when(e), x: touch.x, y: touch.y, ctl } : NONE // 记下这次点；滑动、两指不算，下一次点不会被当成双击
     touch = null // 这次触摸结束
   })
 

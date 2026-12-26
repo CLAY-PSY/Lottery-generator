@@ -255,7 +255,7 @@ void main(){ // 每个纹理像素
   // 抖动不用常见的 sin(很大的数)*43758 写法：数太大时有的显卡算不准，画面会缺一块、变黑；下面这种只用小数的写法各种显卡都算得准
   gl_FragColor=vec4(o+(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.,1.); // 加上 ±0.5/255 的抖动后输出
 }` // 液体着色器源码结束
-  const glassSrc=` // 玻璃着色器：整屏背景加两块玻璃面板
+  const glassSrc=` // 玻璃着色器：整屏背景加三块玻璃面板
 precision highp float; // 使用高精度浮点数
 uniform sampler2D uField; // 液体纹理
 uniform vec2 uFieldSize; // 液体纹理覆盖的 CSS 尺寸

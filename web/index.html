@@ -1,6 +1,6 @@
 <!DOCTYPE html> <!-- 声明文档类型为 HTML5 -->
 <html lang="zh-CN"> <!-- 根元素，页面语言为简体中文 -->
-<head> <!-- 文档头：放元信息和样式 -->
+<head> <!-- 文档头：放元信息、样式和脚本 -->
 <meta charset="UTF-8"> <!-- 字符编码使用 UTF-8（必须写在文件的前 1024 个字节以内，所以许可证放在它后面） -->
 <!--
 MIT License
@@ -39,9 +39,8 @@ SOFTWARE.
 <meta name="apple-mobile-web-app-title" content="幸运选号"> <!-- 主屏幕图标下面显示的名字 -->
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=2"> <!-- iPhone、iPad 主屏幕图标（180×180）；?v=2 让浏览器换掉缓存里的旧图标 -->
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png?v=2"> <!-- 浏览器标签页图标 -->
-<link rel="preload" as="image" href="images/splash.jpg" fetchpriority="high"> <!-- 开屏图片优先下载 -->
 <link rel="manifest" href="manifest.webmanifest"> <!-- 网页应用清单：名字、图标、全屏显示（iOS 16.4 起和安卓都读它） -->
-<script src="js/ios-app.js"></script> <!-- 主屏幕 App 底部白边修正（放在页面最前面，第一帧就生效） -->
+<script src="js/ios-app.js"></script> <!-- 主屏幕 App 底部白边修正（放在页面最前面，第一帧就生效）；脚本下载太慢时先显示页面 -->
 <title>双色球 / 大乐透 随机选号</title> <!-- 页面标题 -->
 <link rel="stylesheet" href="css/base.css"> <!-- 基础：颜色和尺寸变量（浅色、深色、降低透明度）、页面整体排版、禁止缩放和选中 -->
 <link rel="stylesheet" href="css/layout.css"> <!-- 页面布局：背景画布、内容容器、主屏幕 App 的修正、状态栏、标题 -->
@@ -52,18 +51,16 @@ SOFTWARE.
 <link rel="stylesheet" href="css/balls.css"> <!-- 结果卡片和号码球；小屏幕时缩小 -->
 <link rel="stylesheet" href="css/landscape.css"> <!-- 屏幕矮时过程窗口变矮；横屏时标题在上，选择和结果左右并排 -->
 <link rel="stylesheet" href="css/save-dialog.css"> <!-- 保存图片的预览弹窗（iPhone、iPad 和微信等安卓 App 里，长按保存到相册） -->
-<link rel="stylesheet" href="css/splash.css"> <!-- 开屏页：开屏图片和加载进度条 -->
+<!-- 下面的脚本都带 defer：和样式同时下载，等整个页面读完、页面最后的 gestures.js 运行完，再按顺序运行（必须放在文档头里，blocking="render" 才有效） -->
+<script src="js/common.js" defer></script> <!-- 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、逐字打出、按钮状态 -->
+<script src="js/pick-card.js" defer></script> <!-- 两种彩票的规则；中间的一注卡片：空球（依次呼吸）和填上号码 -->
+<script src="js/random-pick.js" defer></script> <!-- 随机选号：和深度思考一样分五步逐字写出过程（准备号码、加密随机、抽红球号、抽蓝球号、自我检查），一步一行，过程中不显示抽中的号码，抽完后一注一起填上 -->
+<script src="js/deep-think.js" defer></script> <!-- 深度思考：神经网络（红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF）在云端训练和预测；网页从云端获取数据、核对、给出结果（五步逐字打出，一步一行），所有设备结果一样 -->
+<script src="js/save-image.js" defer></script> <!-- 保存图片：把中间的一注画成图片；iPhone、iPad 和微信等安卓 App 里弹出预览长按保存，其他设备直接下载 -->
+<script src="js/liquid-glass.js" defer></script> <!-- 液态背景和玻璃：WebGL 画液体和玻璃面板，不支持时用 2D 兜底；跟随深浅模式和减弱动态效果 -->
+<script src="js/main.js" defer blocking="render"></script> <!-- 启动：绑定两个按钮，一注卡片先放空球，注册离线缓存。blocking="render"：等它（最后一个）运行完再显示页面，打开就是完整的样子，不会先闪一下没有液体、按钮还点不了的页面；不认的浏览器照常显示 -->
 </head> <!-- 文档头结束 -->
 <body> <!-- 页面主体开始 -->
-<div class="splash" id="splash" aria-hidden="true"> <!-- 开屏页（读屏软件忽略） -->
-  <div class="splash-view"> <!-- 画面居中的区域 -->
-    <div class="splash-art"> <!-- 按图片比例缩放的画面 -->
-      <img class="splash-img" src="images/splash.jpg" alt="" decoding="async"> <!-- 开屏图片 -->
-      <div class="splash-track"><div class="splash-fill"></div></div> <!-- 进度条：轨道和走动的部分 -->
-    </div>
-  </div>
-</div>
-<script src="js/splash.js"></script> <!-- 开屏页：加载好后进度条走满再淡出 -->
 <div class="backdrop" aria-hidden="true"></div> <!-- 2D 兜底背景的容器（读屏软件忽略） -->
 <div class="container"> <!-- 页面内容容器 -->
   <h1>双色球 / 大乐透 随机选号</h1> <!-- 页面标题 -->
@@ -94,13 +91,6 @@ SOFTWARE.
     <div class="result-inner" id="result-inner" role="log" aria-live="polite" aria-label="选号过程"></div> <!-- 选号过程：两种方式都分五步逐字写出（标题、小标题也是；随机选号讲规则，深度思考讲核对）；读屏软件当作按顺序增加的记录 -->
   </div> <!-- 结果卡片结束 -->
 </div> <!-- 页面内容容器结束 -->
-<script src="js/gestures.js" defer></script> <!-- 禁止页面缩放（手机、平板、电脑一套规则）：双击、两指捏合、触控板捏合、Ctrl＋滚轮；过程窗口随时能滑；生成号码时页面其他地方不能拖 -->
-<script src="js/common.js" defer></script> <!-- 公共部分：页面元素、彩种和选号方式、分段控件动画、触摸发光、加密随机数、号码球、过程窗口、逐字打出、按钮状态 -->
-<script src="js/pick-card.js" defer></script> <!-- 两种彩票的规则；中间的一注卡片：空球（依次呼吸）和填上号码 -->
-<script src="js/random-pick.js" defer></script> <!-- 随机选号：和深度思考一样分五步逐字写出过程（准备号码、加密随机、抽红球号、抽蓝球号、自我检查），一步一行，过程中不显示抽中的号码，抽完后一注一起填上 -->
-<script src="js/deep-think.js" defer></script> <!-- 深度思考：神经网络（红球 LSTM + CRF，蓝球三层 LSTM 或 LSTM + CRF）在云端训练和预测；网页从云端获取数据、核对、给出结果（五步逐字打出，一步一行），所有设备结果一样 -->
-<script src="js/save-image.js" defer></script> <!-- 保存图片：把中间的一注画成图片；iPhone、iPad 和微信等安卓 App 里弹出预览长按保存，其他设备直接下载 -->
-<script src="js/liquid-glass.js" defer></script> <!-- 液态背景和玻璃：WebGL 画液体和玻璃面板，不支持时用 2D 兜底；跟随深浅模式和减弱动态效果 -->
-<script src="js/main.js" defer></script> <!-- 启动：绑定两个按钮，一注卡片先放空球，注册离线缓存 -->
+<script src="js/gestures.js"></script> <!-- 禁止页面缩放（手机、平板、电脑一套规则）：双击、两指捏合、触控板捏合、Ctrl＋滚轮；过程窗口随时能滑；生成号码时页面其他地方不能拖。它不带 defer、放在页面最后：Safari 里带 defer 的脚本不等样式，样式下载得慢时会抢先运行，液体读不到颜色，先画成一片黑；不带 defer 的一定等样式到齐才运行，文档头里带 defer 的又都排在它后面，也就都等到了样式 -->
 </body> <!-- 页面主体结束 -->
 </html> <!-- 根元素结束 -->

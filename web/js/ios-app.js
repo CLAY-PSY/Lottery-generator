@@ -1,4 +1,4 @@
-// 主屏幕 App 底部白边修正：放在页面最前面加载，第一帧就生效
+// 主屏幕 App 底部白边修正；脚本下载太慢时先显示页面的保险（在最下面）。放在页面最前面加载，第一帧就生效
   // iOS 26 主屏幕 App 的问题（WebKit Bug 301108）：页面本身比屏幕矮时，iOS 把可视区域缩短一个状态栏的高度，
   // 固定定位的背景也画到那条边为止，底部露出一条与状态栏等高的空白（灵动岛机型 59px）。
   // 页面原来是 height:100%，而 100% 在这种情况下正好少了状态栏的高度，所以页面“比屏幕矮”。
@@ -35,3 +35,8 @@
     update() // 先算一次
     addEventListener("resize",update) // 旋转屏幕等尺寸变化时重新计算
   })() // 立即执行函数结束
+// 保险：页面平时等全部脚本运行完才显示（index.html 里 main.js 的 blocking="render"），万一有脚本一直下载不到，最多等 4 秒就先显示，不会一直空白
+setTimeout(()=>{ // 4 秒后
+  const last=document.querySelector("script[blocking]") // 让页面等着的那个脚本
+  if(last) last.removeAttribute("blocking") // 不再等它（已经显示了的话没有影响）
+},4000)
