@@ -52,6 +52,8 @@
 }
 html.ios-app .ios-save-stage { /* 主屏幕 App 里 */
   min-height: var(--screen-h); /* 和页面一样至少一个屏幕高 */
+  padding-top: max(20px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 上下留一样多：和页面内容一样在屏幕正中 */
+  padding-bottom: max(20px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 下方和上方一样 */
 }
 .ios-save-modal { /* 保存图片弹窗 */
   position: relative; /* 建立定位上下文，供高光描边定位 */

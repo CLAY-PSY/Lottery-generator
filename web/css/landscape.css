@@ -11,6 +11,10 @@
     padding-bottom:4px; /* 下方留 4px（不认识 max() 的旧浏览器） */
     padding-bottom:max(4px, env(safe-area-inset-bottom)); /* 下方最少留 4px */
   }
+  html.ios-app .container { /* 主屏幕 App：上下留一样多，打开后内容不会移动（原因见 layout.css） */
+    padding-top:max(4px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 上方最少留 4px */
+    padding-bottom:max(4px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 下方和上方一样 */
+  }
   .result-box {flex-shrink:1;min-height:0;} /* 过程窗口：放不下时变矮 */
 }
 /* 又窄又矮（例如安卓手机分屏）：左右并排放不下，还是上下排；彩种和选号方式放在同一行，给过程窗口留出地方 */
@@ -43,5 +47,13 @@
     grid-column:1 / -1; /* 横跨两栏 */
     font-size:1.25rem; /* 字号缩小 */
     margin:0; /* 去掉外边距 */
+  }
+}
+/* 主屏幕 App 在全面屏 iPhone 上横屏时（宽度是高度的两倍以上）：左右一开始就按各机型里最大的安全区（iPhone Air 的 68px）留，
+   不等 iOS 稍后才给出的值，打开后两张卡片不会突然变窄（原因见 layout.css） */
+@media (min-aspect-ratio:2/1) { /* 宽度至少是高度的两倍时 */
+  html.ios-app .container { /* 内容容器 */
+    padding-left:max(68px, env(safe-area-inset-left)); /* 左边留白 */
+    padding-right:max(68px, env(safe-area-inset-right)); /* 右边留白 */
   }
 }
