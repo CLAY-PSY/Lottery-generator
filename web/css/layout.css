@@ -53,6 +53,12 @@ html.ios-app, /* 主屏幕 App 的根元素和 */
 html.ios-app body { /* 页面主体 */
   min-height:var(--screen-h); /* 至少一个屏幕高（overflow:hidden，页面不会因此滚动） */
 }
+html.ios-app .container { /* 主屏幕 App 的内容容器：上下留白一样多（仍避开状态栏和底部横条），内容正好在屏幕正中 */
+  /* 不能像浏览器里那样上下各按各的安全区留：刚打开时 iOS 给的安全区是 0，过一会儿才变成真正的值（WebKit Bug 191872），
+     上面比下面多留的那些会让内容先在正中，再突然往下移十几像素 */
+  padding-top:max(24px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 上方留白 */
+  padding-bottom:max(24px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 下方留白：和上方一样 */
+}
 html.ios-app { /* 主屏幕 App 的根元素 */
   background-color:var(--strip); /* 万一底部仍留一条，用与液体协调的颜色代替发白的底色（系统用页面底色给那一条上色） */
 }
@@ -68,7 +74,7 @@ html.ios-app .backdrop { /* 兜底背景 */
     top:0; /* 贴住顶部 */
     left:0; /* 贴住左边 */
     right:0; /* 贴住右边 */
-    height:calc(env(safe-area-inset-top) + 20px); /* 高度：状态栏再往下 20px */
+    height:calc(var(--status-h, env(safe-area-inset-top)) + 20px); /* 高度：状态栏再往下 20px。iPhone、iPad 上用脚本按机型定的状态栏高度（见 ios-app.js），刚打开时渐变不会突然变长 */
     background:linear-gradient(rgba(15,23,42,.3),rgba(15,23,42,0)); /* 从上往下由淡暗色渐变到透明 */
     z-index:2; /* 盖在背景和内容上面 */
     pointer-events:none; /* 不接收点击 */
