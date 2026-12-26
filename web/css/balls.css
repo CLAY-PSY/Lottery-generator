@@ -3,7 +3,7 @@
   border-radius:var(--radius-outer); /* 外圆角 */
   padding:14px; /* 内边距 */
   width:100%; /* 宽度铺满 */
-  height:210px; /* 固定高度：正好放下标题行和五行过程（横屏时屏幕太矮会变矮，见 landscape.css） */
+  height:210px; /* 固定高度：正好放下标题行和五行过程（屏幕太矮时会变矮，见 landscape.css） */
   overflow-y:hidden; /* 超出部分裁掉 */
   flex-shrink:0; /* 不被压缩 */
   display:flex; /* 结果内容按 flex 占满卡片（不用百分比高度：卡片变矮时内容也跟着变矮） */
@@ -47,11 +47,21 @@
 }
 .red {background:radial-gradient(circle at 32% 26%,var(--red-hi) 0%,var(--red) 55%,var(--red-lo) 100%);} /* 红球：左上偏高光的径向渐变 */
 .blue {background:radial-gradient(circle at 32% 26%,var(--blue-hi) 0%,var(--blue) 55%,var(--blue-lo) 100%);} /* 蓝球：左上偏高光的径向渐变 */
-/* 屏幕宽度不超过 360px，或者横屏左右并排而宽度不超过 640px 时（右栏要放下一整注，球太大会把左栏挤窄，按钮的字折成两行） */
-@media (max-width:360px), (orientation:landscape) and (max-height:520px) and (max-width:640px) { /* 窄屏时 */
+/* 屏幕比 iPhone 的 375px 还窄（大号的 7 个球放不下），或者横屏左右并排而宽度不超过 640px 时（右栏要放下一整注，球太大会把左栏挤窄，按钮的字折成两行） */
+@media (max-width:374px), (orientation:landscape) and (max-height:520px) and (min-width:480px) and (max-width:640px) { /* 窄屏时 */
   :root {--ctl-h:42px;--pad:8px;} /* 控件和内边距缩小 */
   .pick-line {height:30px;} /* 一注的行高跟着缩小 */
   .ball {width:30px;height:30px;margin:0 3px;font-size:.85rem;} /* 一注的球缩小到 30px */
   button, /* 按钮、 */
   .segmented label {font-size:.9rem;} /* 选项文字的字号缩小 */
+}
+/* 更窄时 7 个球还是放不下：先缩小间距，再把球也缩小，不会被挤成椭圆，也不会伸出屏幕 */
+@media (max-width:330px), (orientation:landscape) and (max-height:520px) and (min-width:480px) and (max-width:540px) { /* 例如 320px 宽的手机，或者很小的横屏 */
+  .ball {margin:0 2px;} /* 左右各留 2px */
+}
+@media (max-width:316px) { /* 比 316px 还窄时：屏幕宽度减去页面、卡片的留白和边框（78px），平分给 7 个球，再减去球左右的间距 */
+  .ball {width:calc((100vw - 78px) / 7 - 4px);height:calc((100vw - 78px) / 7 - 4px);} /* 宽度、高度一样 */
+}
+@media (orientation:landscape) and (max-height:520px) and (min-width:480px) and (max-width:521px) { /* 横屏左右并排、宽度不超过 521px 时：再减去左栏（按钮的字不折行时最窄 190px）和两栏的间距（16px） */
+  .ball {width:calc((100vw - 284px) / 7 - 4px);height:calc((100vw - 284px) / 7 - 4px);} /* 宽度、高度一样 */
 }

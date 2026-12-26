@@ -2,7 +2,7 @@
 # 抓取双色球、大乐透的全部历史开奖号码，校验后写入 web/data/ssq.json 和 web/data/dlt.json（网页“深度思考”用）
 # 数据来源：500.com 提供的开奖 XML（每期一行：期号、开奖号码、开奖时间），比解析网页表格更直接可靠。
 # 新开奖按开奖日、期号连续、日期先后检查，已有的历史不允许变化，
-# 任何一项不通过就报错退出，不写入。
+# 任何一项不通过就报错，不写入。两种彩票互不影响：一种抓不到或校验不通过时，另一种照常更新，最后再报错。
 # 只用 Python 标准库；GitHub Actions 全天每 5 分钟运行一次（工作流里循环调用，一次只抓一轮）。
 # 退出码：0 成功（有没有新数据都算）；75 暂时连不上数据源，下一轮再试；1 校验不通过或数据太久没更新
 # 安全：只连 https 的 kaijiang.500.com（跳转到别的网站或 http 一律拒绝），下载和解压后的大小都有上限（防止超大文件、压缩炸弹），
@@ -149,58 +149,56 @@ def check_new(draws, old_rows, game):  # 新开奖的检查：开奖日、期号
     return new  # 返回新开的期
 
 
-def main():  # 抓取、校验、写入
+def update(key, game):  # 更新一种彩票：抓取、校验、写入
+    started = time.monotonic()  # 开始下载的时间
+    draws = parse(fetch(game["url"]), game)  # 抓取并解析
+    took = f"下载用了 {time.monotonic() - started:.0f} 秒"  # 下载用时（写进日志，方便查网络慢不慢）
+    validate(draws, game)  # 校验，不通过就报错，不覆盖旧数据
+    rows = [[d["issue"], d["date"], d["red"], d["blue"]] for d in draws]  # 紧凑格式：[期号, 日期, 红球, 蓝球]
+    path = OUT / f"{key}.json"  # 输出文件
+    old = json.loads(path.read_text("utf-8")) if path.exists() else None  # 旧数据
+    if old:  # 已有旧数据时
+        check(isinstance(old.get("draws"), list) and old["draws"], f"{game['name']}的旧数据文件有问题")  # 旧文件要有开奖历史
+        check(rows[len(rows) - len(old["draws"]):] == old["draws"], f"{game['name']}的历史开奖和上次不一样（数据源改动了历史？）")  # 旧的期不能变
+        check_new(draws, old["draws"], game)  # 检查新开的期
+    if old and old["draws"] == rows:  # 没有新的开奖
+        print(f"{game['name']}：没有新数据（最新 {rows[0][0]} 期，{took}）")  # 提示
+        return  # 不改文件
     beijing = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")  # 北京时间
-    for key, game in GAMES.items():  # 每种彩票
-        started = time.monotonic()  # 开始下载的时间
-        draws = parse(fetch(game["url"]), game)  # 抓取并解析
-        took = f"下载用了 {time.monotonic() - started:.0f} 秒"  # 下载用时（写进日志，方便查网络慢不慢）
-        validate(draws, game)  # 校验，不通过就报错退出，不覆盖旧数据
-        rows = [[d["issue"], d["date"], d["red"], d["blue"]] for d in draws]  # 紧凑格式：[期号, 日期, 红球, 蓝球]
-        path = OUT / f"{key}.json"  # 输出文件
-        old = json.loads(path.read_text("utf-8")) if path.exists() else None  # 旧数据
-        if old:  # 已有旧数据时
-            check(isinstance(old.get("draws"), list) and old["draws"], f"{game['name']}的旧数据文件有问题")  # 旧文件要有开奖历史
-            check(rows[len(rows) - len(old["draws"]):] == old["draws"], f"{game['name']}的历史开奖和上次不一样（数据源改动了历史？）")  # 旧的期不能变
-            check_new(draws, old["draws"], game)  # 检查新开的期
-        if old and old["draws"] == rows:  # 没有新的开奖
-            print(f"{game['name']}：没有新数据（最新 {rows[0][0]} 期，{took}）")  # 提示
-            continue  # 不改文件
-        data = {"game": key, "name": game["name"], "source": "500.com", "updated": beijing, "count": len(rows), "draws": rows}  # 新数据
-        OUT.mkdir(exist_ok=True)  # 确保目录存在
-        tmp = path.with_suffix(".tmp")  # 先写到临时文件
-        tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 紧凑写入
-        tmp.replace(path)  # 再一次换上：写到一半被中断（例如超时）也不会留下半个文件
-        print(f"{game['name']}：{len(rows)} 期，最新 {rows[0][0]} 期（{rows[0][1]}，{took}）")  # 提示
+    data = {"game": key, "name": game["name"], "source": "500.com", "updated": beijing, "count": len(rows), "draws": rows}  # 新数据
+    OUT.mkdir(exist_ok=True)  # 确保目录存在
+    tmp = path.with_suffix(".tmp")  # 先写到临时文件
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", "utf-8")  # 紧凑写入
+    tmp.replace(path)  # 再一次换上：写到一半被中断（例如超时）也不会留下半个文件
+    print(f"{game['name']}：{len(rows)} 期，最新 {rows[0][0]} 期（{rows[0][1]}，{took}）")  # 提示
 
 
-def stale_days():  # 本地数据最新一期离今天（北京时间）几天：取两种彩票里最旧的；没有数据或读不出来时当作很久
+def stale_days(key):  # 本地数据最新一期离今天（北京时间）几天；没有数据或读不出来时当作很久
     today = datetime.now(timezone(timedelta(hours=8))).date()  # 今天
-    worst = 0  # 最多几天
-    for key in GAMES:  # 每种彩票
-        try:  # 读最新一期的日期
-            latest = json.loads((OUT / f"{key}.json").read_text("utf-8"))["draws"][0][1]  # 最新一期的日期
-            days = (today - datetime.strptime(latest, "%Y-%m-%d").date()).days  # 离今天几天
-        except (OSError, ValueError, KeyError, IndexError, TypeError):  # 没有文件或文件有问题
-            return 999  # 很久
-        worst = max(worst, days)  # 取最旧的
-    return worst  # 最旧的那个
+    try:  # 读最新一期的日期
+        latest = json.loads((OUT / f"{key}.json").read_text("utf-8"))["draws"][0][1]  # 最新一期的日期
+        return (today - datetime.strptime(latest, "%Y-%m-%d").date()).days  # 离今天几天
+    except (OSError, ValueError, KeyError, IndexError, TypeError):  # 没有文件或文件有问题
+        return 999  # 很久
 
 
-def run():  # 执行并返回退出码
-    try:  # 尝试
-        main()  # 抓取、校验、写入
-        return 0  # 成功
-    except TempFail as error:  # 暂时连不上
-        days = stale_days()  # 数据多久没更新了
-        if days > STALE_DAYS:  # 太久了：不再当作暂时的问题
-            print(f"更新失败：{error}；本地数据最新一期已经是 {days} 天前，连不上的时间太长了", file=sys.stderr)  # 打印原因
-            return 1  # 标记失败
-        print(f"暂时连不上数据源，这一轮跳过，下一轮再试：{error}", file=sys.stderr)  # 打印原因
-        return 75  # 暂时失败（工作流里当作提醒，不算失败）
-    except Exception as error:  # 校验不通过等其他错误
-        print(f"更新失败：{error}", file=sys.stderr)  # 打印原因
-        return 1  # 非零退出，GitHub Actions 会标记失败
+def run():  # 两种彩票各自更新，返回退出码；一种出错不影响另一种，退出码取最严重的
+    code = 0  # 成功
+    for key, game in GAMES.items():  # 每种彩票
+        try:  # 尝试
+            update(key, game)  # 抓取、校验、写入
+        except TempFail as error:  # 暂时连不上
+            days = stale_days(key)  # 数据多久没更新了
+            if days > STALE_DAYS:  # 太久了：不再当作暂时的问题
+                print(f"{game['name']}更新失败：{error}；本地数据最新一期已经是 {days} 天前，连不上的时间太长了", file=sys.stderr)  # 打印原因
+                code = 1  # 标记失败
+            else:  # 等下一轮
+                print(f"{game['name']}暂时连不上数据源，这一轮跳过，下一轮再试：{error}", file=sys.stderr)  # 打印原因
+                code = code or 75  # 暂时失败（工作流里当作提醒，不算失败；已经有真正的失败时不覆盖）
+        except Exception as error:  # 校验不通过等其他错误
+            print(f"{game['name']}更新失败：{error}", file=sys.stderr)  # 打印原因
+            code = 1  # 非零退出，GitHub Actions 会标记失败
+    return code  # 返回退出码
 
 
 if __name__ == "__main__":  # 直接运行时

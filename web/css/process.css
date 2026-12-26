@@ -16,8 +16,6 @@
   font-weight:600; /* 半粗 */
   color:var(--text-sub); /* 次要文字颜色 */
   text-shadow:var(--label-glow); /* 文字光晕：液体流过时看得清 */
-  cursor:default; /* 思考中不能点 */
-  outline-offset:2px; /* 键盘焦点框离文字远一点 */
 }
 .deep-dot { /* 标题前的圆点：思考中闪动 */
   flex:none; /* 不伸缩 */
@@ -47,7 +45,7 @@
 }
 /* 五步（深度思考、随机选号都是）：一步一行，不换行；行高固定 32px，五行 160px，正好占满结果框的正文区（161px）；
    字号由脚本按屏幕宽度调（最长的一行也放得下，转屏后重新调），行高不变，字小了也一样占满；
-   横屏时屏幕太矮，结果框会变矮（见 landscape.css），过程在窗口里上下滑 */
+   屏幕太矮时，结果框会变矮（见 landscape.css），过程在窗口里上下滑 */
 .deep-log { /* 思考过程正文：五步，一步一行 */
   flex:1 1 auto; /* 占满标题行下面的空间 */
   min-height:0; /* 允许比内容矮（才能滚动） */
@@ -99,6 +97,7 @@
 .pick-line { /* 一注号码 */
   display:flex; /* 横排 */
   justify-content:center; /* 居中 */
+  align-items:center; /* 上下居中（屏幕特别窄、球比这一行矮时） */
   height:34px; /* 球的直径（球的大小见 balls.css） */
 }
 .ball.ghost { /* 还没算出来的球：只有淡淡的颜色和一圈细边 */

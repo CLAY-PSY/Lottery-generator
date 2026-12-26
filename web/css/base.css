@@ -176,6 +176,8 @@
   -webkit-touch-callout: none; /* 禁止长按弹出菜单（Safari） */
   }
   html { /* 根元素单独的样式 */
+  -webkit-text-size-adjust: 100%; /* iPhone 横屏时不要自动放大文字（版式按固定字号排，放大后会挤出卡片）（Safari） */
+  text-size-adjust: 100%; /* 同上，标准写法（安卓 Chrome） */
   background-color: var(--bg-page); /* 底色 */
   background-image: var(--bg-canvas); /* 渐变底色 */
   background-repeat: no-repeat; /* 渐变不重复 */

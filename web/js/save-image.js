@@ -1,4 +1,4 @@
-// 保存图片：把中间的一注画成图片；iPhone、iPad 弹出预览长按保存，其他设备直接下载
+// 保存图片：把中间的一注画成图片；iPhone、iPad 和微信等安卓 App 里弹出预览长按保存，其他设备直接下载
 function formatDateLocal(date){ // 时间格式化为 2026-10-30_123456
   const y=date.getFullYear() // 年
   const m=String(date.getMonth()+1).padStart(2,"0") // 月，补零
@@ -29,7 +29,7 @@ function canvasLinearGradient(ctx,css,width,height){ // CSS 线性渐变 → Can
   const dy=-Math.cos(angle) // 渐变方向的 y 分量
   const half=(Math.abs(width*dx)+Math.abs(height*dy))/2 // 渐变线的半长：让渐变刚好覆盖整个矩形的角
   const g=ctx.createLinearGradient(width/2-dx*half,height/2-dy*half,width/2+dx*half,height/2+dy*half) // 从中心沿方向往两边各延伸半长，建立渐变
-  for(const m of css.matchAll(/(#[0-9a-f]{3,8}|rgba?\([^)]*\))\s+([\d.]+)%/gi)) g.addColorStop(parseFloat(m[2])/100,m[1]) // 逐个取出“颜色 位置%”，加为色标
+  css.replace(/(#[0-9a-f]{3,8}|rgba?\([^)]*\))\s+([\d.]+)%/gi,(all,color,at)=>{g.addColorStop(parseFloat(at)/100,color)}) // 逐个取出“颜色 位置%”，加为色标（借用 replace 逐个找，不用 matchAll：iOS 12 没有）
   return g // 返回渐变
 }
 // 与 .red、.blue 的 radial-gradient(circle at 32% 26%, ...) 相同，半径到最远的角；投影与页面上的号码球相同
@@ -117,9 +117,12 @@ function saveAsImage(){ // 保存图片
     alert("图片生成失败，请重试") // 提示失败
     return // 不保存
   }
+  const ua=navigator.userAgent // 浏览器标识
   // iPadOS 默认伪装成 Mac 的 UA，用触摸点数区分
-  const isIOS=/iPad|iPhone|iPod/.test(navigator.userAgent)||(/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1) // 是否 iOS：UA 含 iPad/iPhone/iPod，或者是带多点触摸的“Mac”（iPadOS）
-  if(isIOS){ // iOS 上
+  const isIOS=/iPad|iPhone|iPod/.test(ua)||(/Macintosh/.test(ua)&&navigator.maxTouchPoints>1) // 是否 iOS：UA 含 iPad/iPhone/iPod，或者是带多点触摸的“Mac”（iPadOS）
+  // 安卓 App 里打开的网页（微信、QQ、微博等，UA 里有“; wv)”）下载不了网页自己生成的图片，点了没有反应；微信再按名字认一次（鸿蒙系统上没有 wv），电脑版微信能下载，不算
+  const inApp=/; wv\)/.test(ua)||(/MicroMessenger/.test(ua)&&/Android|Mobile/.test(ua)) // 是否在手机 App 里打开
+  if(isIOS||inApp){ // 不能直接下载时
     showSavePreview(canvas.toDataURL("image/png"),`${typeText} ${dateText} 号码图片`) // 弹出预览，让用户长按保存到相册
     return // 结束
   }
@@ -140,7 +143,7 @@ function saveAsImage(){ // 保存图片
     },1000) // 1 秒后
   },"image/png") // 输出 PNG 格式
 }
-// iOS 不能直接下载到相册：弹出预览，长按图片保存
+// iOS 和手机 App 里不能直接下载到相册：弹出预览，长按图片保存
 function showSavePreview(src,alt){ // 弹出保存预览：src 为图片地址，alt 为图片的文字说明
   // 关闭后把焦点还给触发保存的按钮
   const opener=document.activeElement // 当前获得焦点的元素（保存按钮）

@@ -1,13 +1,14 @@
 // 防缩放和触摸手势（全平台一套规则）：
 //   iPhone、iPad（Safari、主屏幕 App、微信等 App 里的浏览器）、安卓（Chrome、各家自带浏览器、微信）、电脑（Chrome、Edge、Firefox、Safari，鼠标、触控板、触摸屏）
 // 规则：
-//   1. 双击：任何地方快速点两下都拦，不放大；慢慢点两下、滑动都不拦
+//   1. 双击：同一个地方快速点两下都拦，不放大；慢慢点两下、滑动、快速连着点两个不同的按钮或选项都不拦
 //   2. 缩放：任何地方都拦——手机两指捏合、电脑触控板捏合、Ctrl＋滚轮
 //   3. 过程窗口随时能上下滑（生成中也能滑），快速连续滑不会断触；生成中页面其他地方不能拖
 // 第一道防线是样式里的 touch-action（页面 none、过程窗口 pan-y）；这里给不认它、或者只认一部分的浏览器补第二道
 ;(function () { // 立即执行
   const DOUBLE_TAP_MS = 350 // 上一次点松手后，不到这么久又按下就是双击（各家浏览器判断双击放大用的时间都在 300 毫秒左右，留点余量）
   const TAP_SLOP = 10 // 手指移动不超过这么多像素算“点”，超过算“滑”
+  const OTHER_GAP = 24 // 两下点在不同的按钮或选项上，并且隔开这么多像素，才算连着点两个东西（不是双击）
   const opt = { passive: false } // 不设为被动监听，才能拦（Chrome、安卓默认把页面上的触摸和滚轮监听当成被动的，拦不住）
   const on = (type, fn) => document.addEventListener(type, fn, opt) // 在整个页面上监听
   const stop = (e) => { if (e.cancelable) e.preventDefault() } // 能拦才拦（已经开始滚动的触摸拦不了，硬拦浏览器会报警告）
@@ -16,7 +17,8 @@
   const contain = !!(window.CSS && CSS.supports && CSS.supports("overscroll-behavior", "contain")) // 浏览器认不认“滚到头不带动页面”（iOS 16 以前的 Safari 不认）
 
   let touch = null // 这次触摸：按下的位置和时间、有没有滑过、有没有用两根手指
-  let lastTap = 0 // 上一次“点”松手的时间（滑动、两指都不算点）
+  const NONE = { at: 0, x: 0, y: 0, ctl: null } // 没有上一次点
+  let last = NONE // 上一次“点”：松手的时间、位置、点的是哪个按钮或选项（滑动、两指都不算点）
 
   // Safari（iPhone、iPad、Mac 触控板）捏合缩放有自己的事件：直接拦
   ;["gesturestart", "gesturechange", "gestureend"].forEach((type) => on(type, stop))
@@ -51,12 +53,14 @@
     if (e.touches.length) { touch.multi = true; return } // 还有手指没松开（两指松开一根）：不算点
     const t = e.changedTouches[0] // 松开的手指
     const tap = !touch.multi && !touch.moved && !!t && Math.abs(t.clientX - touch.x) <= TAP_SLOP && Math.abs(t.clientY - touch.y) <= TAP_SLOP // 一根手指、几乎没动：是“点”
-    if (tap && touch.at - lastTap < DOUBLE_TAP_MS) stop(e) // 上一次点松手后不到 0.35 秒又按下：是双击，拦掉（不放大，也不会连着触发两次点击）
-    lastTap = tap ? Date.now() : 0 // 记下这次点松手的时间；滑动、两指不算，下一次点不会被当成双击
+    const ctl = e.target && e.target.closest ? e.target.closest("button,label") : null // 点的是哪个按钮或选项（都不是就是 null）
+    const other = !!ctl && ctl !== last.ctl && (Math.abs(touch.x - last.x) > OTHER_GAP || Math.abs(touch.y - last.y) > OTHER_GAP) // 换了一个按钮或选项（例如点完“大乐透”马上点“深度思考”）：要看位置，不然双击“保存图片”时，第二下会点到刚弹出来的弹窗上
+    if (tap && !other && touch.at - last.at < DOUBLE_TAP_MS) stop(e) // 上一次点松手后不到 0.35 秒又按下：是双击，拦掉（不放大，也不会连着触发两次点击）
+    last = tap ? { at: Date.now(), x: touch.x, y: touch.y, ctl } : NONE // 记下这次点；滑动、两指不算，下一次点不会被当成双击
     touch = null // 这次触摸结束
   })
 
-  on("touchcancel", () => { touch = null; lastTap = 0 }) // 触摸被系统打断（来电、切出 App 等）：清掉记录
+  on("touchcancel", () => { touch = null; last = NONE }) // 触摸被系统打断（来电、切出 App 等）：清掉记录
 
   on("dblclick", stop) // 鼠标双击：不放大、不选中文字
 
