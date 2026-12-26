@@ -97,7 +97,11 @@ function processWindow(){ // 新建过程窗口（深度思考、随机选号共
   return {title,log} // 标题（完成后改字）、正文
 }
 let refitSteps=null // 当前过程窗口重新调字号的函数：转屏、窗口变宽变窄后要重新调，不然原来的字号放不下，行尾会被切掉
-addEventListener("resize",()=>{if(refitSteps) refitSteps()}) // 窗口尺寸变化时（包括转屏）重新调
+let refollow=null // 当前过程窗口重新对齐的函数：转屏后窗口的高矮变了，原来滚到的位置、上下的渐隐都不对了
+addEventListener("resize",()=>{ // 窗口尺寸变化时（包括转屏）
+  if(refitSteps) refitSteps() // 重新调字号
+  if(refollow) refollow() // 再重新对齐：本来停在最新一行的，还停在最新一行；重新算上下渐隐
+})
 function fitSteps(log,lines){ // 过程分五步写（深度思考、随机选号都是）：一步一行，行高固定，五行正好占满结果框（见 process.css）；量出最长的一行，放不下就按比例把字调小，每行都不换行
   const fit=()=>{ // 按现在的宽度调字号
     if(!log.isConnected){refitSteps=null;return} // 这个窗口已经被换掉了
@@ -166,14 +170,23 @@ function logScroller(log){ // 过程窗口的滚动：新内容出来时自动�
     log.classList.toggle("fade-bottom",log.scrollTop+log.clientHeight<log.scrollHeight-1) // 还没滚到底
   }
   log.addEventListener("scroll",()=>{ // 滚动时
-    if(Math.abs(log.scrollTop-auto)>1) stick=log.scrollHeight-log.scrollTop-log.clientHeight<24 // 是手指滑的（不是程序滚到底）：离底部不到 24px 就继续跟随，否则停住
+    const bottom=log.scrollHeight-log.scrollTop-log.clientHeight<24 // 离底部不到 24px：算在底部
+    if(bottom||Math.abs(log.scrollTop-auto)>1) stick=bottom // 在底部就（继续）跟随；手指滑到了别处（不是程序滚到的位置）就停住
     fade() // 更新渐隐
   },{passive:true})
-  return {fade,follow(){if(stick){log.scrollTop=log.scrollHeight;auto=log.scrollTop}fade()}} // follow：有新内容时调用；记下程序滚到的位置，滚动事件里据此区分是不是手指滑的
+  const follow=()=>{ // 有新内容时调用：跟随时滚到最新一行，并更新渐隐
+    if(stick){log.scrollTop=log.scrollHeight;auto=log.scrollTop} // 记下程序滚到的位置，滚动事件里据此区分是不是手指滑的
+    fade() // 更新渐隐
+  }
+  refollow=()=>{if(log.isConnected) follow();else refollow=null} // 窗口尺寸变化时用（这个窗口已经被换掉时不用管了）
+  return {follow} // 有新内容时调用的函数
 }
+let focusBack=null // 禁用前获得焦点的按钮或选项
 function toggleButtons(disabled){ // 统一禁用或启用按钮、彩种切换和选号方式切换
+  if(disabled) focusBack=document.activeElement // 先记下焦点在哪：按钮禁用后 Chrome 等浏览器会丢掉焦点，用键盘、读屏软件的人要从头再找一遍
   document.getElementById("generate-btn").disabled=disabled // “生成号码”按钮
   document.getElementById("save-btn").disabled=disabled // “保存图片”按钮
   typeInputs.forEach(input=>input.disabled=disabled) // 两个彩种单选框
   modeInputs.forEach(input=>input.disabled=disabled) // 两个选号方式单选框
+  if(!disabled&&focusBack&&focusBack!==document.body&&document.activeElement===document.body) focusBack.focus({preventScroll:true}) // 恢复后焦点丢了就还回去（焦点还在、或者已经移到别处时不动）
 }

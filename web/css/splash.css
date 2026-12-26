@@ -12,6 +12,10 @@
   overflow: hidden; /* 画面超出屏幕的部分裁掉 */
   background: #f1f3fe; /* 和开屏图片边缘一样的淡蓝白色：图片没载入或没铺满时不突兀 */
   transition: opacity .45s ease; /* 淡出 */
+  animation: splash-giveup .45s ease 10s forwards; /* 保险：平时最多 7 秒就由 splash.js 移除了；万一那个脚本没下载到，10 秒后自己淡出，不会一直挡住页面 */
+}
+@keyframes splash-giveup { /* 自己淡出 */
+  to { opacity: 0; visibility: hidden; } /* 变透明，不再挡住点击 */
 }
 html.ios-app .splash { /* 主屏幕 App 里 */
   min-height: var(--screen-h); /* 至少铺满整个屏幕 */
@@ -43,6 +47,7 @@ html.ios-app .splash-view { /* 主屏幕 App 里 */
   position: relative; /* 进度条按画面定位 */
   flex: none; /* 不被 flex 压缩 */
   aspect-ratio: 941 / 1672; /* 和图片同样的宽高比 */
+  width: 100vw; /* 宽度：和屏幕一样宽（不认识 min()、max() 的旧浏览器） */
   width: min(max(100vw, 56.28vh), 90vh, 160vw); /* 宽度：铺满屏幕，但中间内容不超出屏幕（不支持容器单位时） */
   width: min(max(100cqw, 56.28cqh), 90cqh, 90svh, 160cqw); /* 同上，按居中区域的实际大小算；也不超过最小可见高度的 90% */
 }
@@ -68,7 +73,10 @@ html.ios-app .splash-view { /* 主屏幕 App 里 */
 }
 .splash-fill { /* 进度条：红→紫→蓝渐变，从左往右露出 */
   position: absolute; /* 盖住轨道 */
-  inset: 0; /* 和轨道一样大 */
+  top: 0; /* 和轨道一样大（不用 inset 简写：iOS 14.4 及以前不认） */
+  right: 0; /* 贴住右边 */
+  bottom: 0; /* 贴住下沿 */
+  left: 0; /* 贴住左边 */
   border-radius: inherit; /* 圆头 */
   overflow: hidden; /* 高光不超出进度条 */
   background: linear-gradient(90deg, #fe2130 0%, #fd2938 17%, #f73149 26%, #dd3c68 34%, #c24481 42%, #a34f9d 51%, #8353b2 59%, #665acb 67%, #4e62e0 76%, #306bf5 84%, #0771fd 92%); /* 原图进度条的颜色 */

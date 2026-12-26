@@ -13,17 +13,24 @@
     function update(){ // 更新
       if(!isIOS) return // 只处理 iOS
       const landscape=innerWidth>innerHeight // 是否横屏
-      const screenH=landscape?Math.min(screen.width,screen.height):Math.max(screen.width,screen.height) // 当前方向下屏幕的高度（iOS 的 screen 尺寸固定按竖屏给出）
+      const longSide=Math.max(screen.width,screen.height),shortSide=Math.min(screen.width,screen.height) // 屏幕的长边、短边（iOS 的 screen 尺寸固定按竖屏给出）
+      const screenH=landscape?shortSide:longSide // 当前方向下屏幕的高度
       root.appendChild(probe) // 放进页面才能量
       const view=Math.min(innerHeight,probe.offsetHeight||innerHeight) // 视口高度：CSS 和 JS 给的取较小者
       probe.remove() // 量完移除
-      const gap=screenH-view // 屏幕比视口高出的部分
-      // 三种迹象任一出现就当作主屏幕 App：系统标记、显示模式、视口正好比屏幕矮一个状态栏（1～80px，再大是 Safari 工具栏或 iPad 分屏）
+      const lack=screenH-view // 屏幕比视口高出的部分
       const standalone=navigator.standalone===true||matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches // 系统给出的主屏幕 App 标记
+      // 最多差多少算“正好差一个状态栏”（留一点余量）：系统说是主屏幕 App 时 80px；系统没说时按设备算：
+      // iPad 的状态栏 24～32px；iPhone 横屏没有状态栏，竖屏时全面屏的（长边超过短边的两倍）44～62px，带 Home 键的 20px。
+      // 差得更多就不是状态栏：是浏览器自己的工具栏（iPhone 的 Safari 横屏约 50px，带 Home 键的 iPhone 在微信里 64px），或者 iPad 的分屏、窗口模式。
+      // 这时页面不能撑到屏幕那么高：会比看得见的地方还高，内容往下移、底部切掉一截
+      const bar=standalone?80:!/iPhone|iPod/.test(ua)?32:landscape?0:longSide/shortSide>2?80:24 // 最多差多少
+      const gap=lack>0&&lack<=bar?lack:0 // 正好差一个状态栏：差多少；不是就是 0
+      // 三种迹象任一出现就当作主屏幕 App：系统标记、显示模式、视口正好比屏幕矮一个状态栏。
       // 一旦认定就不再撤销：页面撑高后缺口会消失，撤销会让页面又变矮、来回跳
-      if(standalone||(gap>0&&gap<=80)) root.classList.add("ios-app") // 认定为主屏幕 App
-      root.style.setProperty("--screen-h",`${screenH}px`) // 当前方向的屏幕高度
-      root.style.setProperty("--screen-extra",`${gap>0&&gap<=80?gap:0}px`) // 视口比屏幕矮的部分：固定背景层再往下多铺这么多（保险）
+      if(standalone||gap) root.classList.add("ios-app") // 认定为主屏幕 App
+      root.style.setProperty("--screen-h",`${lack>bar?view:screenH}px`) // 页面至少多高：当前方向的屏幕高度；视口比屏幕矮得多时只到视口的高度
+      root.style.setProperty("--screen-extra",`${gap}px`) // 视口比屏幕矮的部分：固定背景层再往下多铺这么多（保险）
     }
     update() // 先算一次
     addEventListener("resize",update) // 旋转屏幕等尺寸变化时重新计算

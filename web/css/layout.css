@@ -45,6 +45,7 @@
   display:flex; /* 用 flex 布局 */
   flex-direction:column; /* 纵向排列：标题、表单、结果 */
   gap:16px; /* 各块之间的间距 */
+  padding:24px; /* 四周留白（不认识 max() 的旧浏览器） */
   padding:max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); /* 四周留白，至少 24px，并避开刘海和圆角安全区 */
 }
 /* iOS 主屏幕 App：页面至少和屏幕一样高（WebKit Bug 301108：页面比屏幕矮时，iOS 把可视区域缩短一个状态栏，底部露出空白） */

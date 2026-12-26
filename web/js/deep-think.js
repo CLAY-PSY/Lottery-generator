@@ -7,19 +7,25 @@
 // 从云端读到的每一项都先检查格式（期号是 7 位数字、号码是范围内的整数等），不对就不显示；文字都用 textContent 写入
 const jsonCache={} // 上次读到的文件：路径 → 内容（联网失败时用）
 const MAX_TEXT=8e6 // 一个数据文件最多 800 万个字（现在不到 20 万），异常大的文件不读
-async function loadJSON(path){ // 读取一个数据文件：每次都向服务器确认最新版本，联网失败时用上次读到的
-  try{ // 先联网取
-    const response=await fetch(path,{cache:"no-cache"}) // 向服务器确认最新版本（没变时服务器只回“没变”，很快）
-    if(!response.ok) throw new Error(`HTTP ${response.status}`) // 读取失败
-    const text=await response.text() // 读出内容
-    if(text.length>MAX_TEXT) throw new Error("数据文件太大") // 异常大的文件不读
-    const data=JSON.parse(text) // 解析 JSON
-    jsonCache[path]=data // 记下，联网失败时用
-    return data // 返回
-  }catch(error){ // 联网失败
+const LOAD_WAIT=20000 // 一个数据文件最多等 20 秒：网络卡住（连得上、但一直不回数据）时当作失败，不会一直停在第一步、按钮也一直点不了
+async function download(path){ // 联网取一个数据文件，取到就记下
+  const response=await fetch(path,{cache:"no-cache"}) // 向服务器确认最新版本（没变时服务器只回“没变”，很快）
+  if(!response.ok) throw new Error(`HTTP ${response.status}`) // 读取失败
+  const text=await response.text() // 读出内容
+  if(text.length>MAX_TEXT) throw new Error("数据文件太大") // 异常大的文件不读
+  const data=JSON.parse(text) // 解析 JSON
+  jsonCache[path]=data // 记下，联网失败时用
+  return data // 返回
+}
+async function loadJSON(path){ // 读取一个数据文件：每次都向服务器确认最新版本，联网失败或等太久时用上次读到的
+  let timer // 计时器
+  const late=new Promise((resolve,reject)=>{timer=setTimeout(()=>reject(new Error("等太久")),LOAD_WAIT)}) // 到时间还没取到
+  try{ // 尝试
+    return await Promise.race([download(path),late]) // 先联网取
+  }catch(error){ // 联网失败或等太久
     if(jsonCache[path]) return jsonCache[path] // 用上次读到的
     throw error // 一次都没读到过
-  }
+  }finally{clearTimeout(timer)} // 不用再计时
 }
 async function loadHistory(type){ // 读取开奖历史（data/ssq.json、data/dlt.json，每期：[期号, 日期, 红球, 蓝球]，新的在前）
   const data=await loadJSON(`data/${type}.json`) // 读取
