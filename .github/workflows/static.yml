@@ -42,7 +42,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
-          # 只发布 web 文件夹（网页、样式、脚本、图标、图片、开奖数据、离线缓存），它就是网站的最外层，网址和原来一样
+          # 只发布 web 文件夹（网页、样式、脚本、图标、开奖数据、离线缓存），它就是网站的最外层，网址和原来一样
           path: './web'
       # 发布失败自动重试：GitHub 偶尔刚上传完就找不到这个包（报“No artifacts named github-pages were found”），
       # 或者 Pages 服务器暂时出错（500、502，有时持续好几分钟）。一共试 4 次：失败后分别等 1 分钟、3 分钟、10 分钟再试；
