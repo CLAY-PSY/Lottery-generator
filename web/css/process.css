@@ -124,6 +124,6 @@
 }
 @media (prefers-reduced-motion: reduce) { /* 减弱动态效果时 */
   .deep-dot, /* 思考中的闪动圆点、 */
-  .pick-line .ghost, /* 一注的空球、 */
+  .pick-line.thinking .ghost, /* 思考中的空球（要和上面写得一样具体，不然盖不过去）、 */
   .pick-line .ball.reveal {animation:none;} /* 一注的号码不做动画 */
 }

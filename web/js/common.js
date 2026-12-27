@@ -96,6 +96,16 @@ function processWindow(){ // 新建过程窗口（深度思考、随机选号共
   resultInner.append(head,log) // 放进结果区
   return {title,log} // 标题（完成后改字）、正文
 }
+function addLine(log){ // 过程窗口里新起一行：加粗的小标题 + 正文，返回这两段（都还空着，由调用的地方写字）
+  const p=document.createElement("p") // 一行
+  p.className="deep-p" // 样式
+  const label=document.createElement("b") // 小标题，例如“第一步｜获取数据”
+  label.className="deep-step" // 样式
+  const body=document.createElement("span") // 正文
+  p.append(label,body) // 放进这一行
+  log.appendChild(p) // 放进窗口
+  return [label,body] // 小标题、正文
+}
 let refitSteps=null // 当前过程窗口重新调字号的函数：转屏、窗口变宽变窄后要重新调，不然原来的字号放不下，行尾会被切掉
 let refollow=null // 当前过程窗口重新对齐的函数：转屏后窗口的高矮变了，原来滚到的位置、上下的渐隐都不对了
 addEventListener("resize",()=>{ // 窗口尺寸变化时（包括转屏）

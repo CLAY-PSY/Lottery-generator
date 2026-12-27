@@ -29,14 +29,8 @@ async function generateRandom(){ // 随机选号
     ]
     fitSteps(log,plan) // 一步一行、五行占满结果框；按最长的一行定字号，屏幕窄时字调小，每行都不换行
     const {follow}=logScroller(log) // 有新内容时滚到最新一行，并更新上下渐隐
-    const line=(label,text)=>{ // 新起一行：加粗的小标题 + 正文，返回要逐字打出的两段（先小标题，再正文）
-      const p=document.createElement("p") // 一行
-      p.className="deep-p" // 样式
-      const b=document.createElement("b") // 小标题
-      b.className="deep-step" // 样式
-      const body=document.createElement("span") // 正文
-      p.append(b,body) // 放进这一行
-      log.appendChild(p) // 放进窗口
+    const line=(label,text)=>{ // 新起一行，返回要逐字打出的两段（先小标题，再正文）
+      const [b,body]=addLine(log) // 加粗的小标题、正文
       return [[b,label],[body,text]] // 小标题、正文
     }
     // 排时间：标题、五步、最后的“已随机选号”都逐字打出，按字数分配，全部加起来正好 5 秒（每句打完留一点停顿）

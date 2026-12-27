@@ -56,13 +56,7 @@ async function generateDeep(){ // 深度思考：五步在下面的结果框里�
   const typing=parts=>typeOut(parts,quick?0:parts.reduce((sum,[,text])=>sum+text.length,0)*TYPE_MS,follow).done // 按每字 30 毫秒逐字打出（减弱动态效果时一下子写完），返回打完的 Promise
   const setTitle=text=>typing([[title,text]]) // 标题改字：清空后逐字打出
   const row=async(label,text)=>{ // 新起一步：先打加粗的小标题，再接着把这一步的话一个字一个字打出来，打完停一下
-    const p=document.createElement("p") // 一行
-    p.className="deep-p" // 样式
-    const b=document.createElement("b") // 小标题，例如“第一步｜获取数据”
-    b.className="deep-step" // 样式
-    const body=document.createElement("span") // 这句话
-    p.append(b,body) // 小标题和这句话
-    log.appendChild(p) // 放进结果框
+    const [b,body]=addLine(log) // 加粗的小标题、这句话
     await typing([[b,label],[body,text]]) // 逐字打出（开始时就滚到这一行）
     if(!quick) await new Promise(resolve=>setTimeout(resolve,PAUSE_MS)) // 打完停一下（减弱动态效果时不停）
   }

@@ -208,7 +208,7 @@ const liquidBackdrop=(function(){ // 液态背景模块（含 2D 兜底画法）
 })() // 立即执行，得到液态背景模块
 // WebGL 先在低分辨率纹理里算出液态背景，再整屏放大，并画出玻璃面板：
 // 边缘透镜折射、色散、轻度磨砂、高光和投影
-// 创建失败时返回 null；成功时返回 {destroy}，WebGL 上下文丢失时调用 onLost
+// 创建失败时返回 null；成功时返回 {destroy, lost}，WebGL 上下文丢失时调用 onLost
 function createLiquidGlass(onLost){ // 创建 WebGL 液体玻璃
   const canvas=document.createElement("canvas") // 新建画布
   canvas.className="lg-canvas" // 画布样式
@@ -507,15 +507,16 @@ void main(){ // 每个屏幕像素
   resize() // 设置尺寸并画第一帧
   // 极少数设备不能渲染到纹理，此时改用 2D 兜底画法
   gl.bindFramebuffer(gl.FRAMEBUFFER,fbo) // 绑定帧缓冲
-  const fboOk=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE // 检查能否渲染到纹理
+  const fboOk=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE // 检查能否渲染到纹理。要等显卡处理完上面的第一帧才有结果（着色器第一次用时要现准备），所以往下走时第一帧已经画好了
   gl.bindFramebuffer(gl.FRAMEBUFFER,null) // 恢复画到屏幕
   if(!fboOk){ // 不能渲染到纹理时
     destroy() // 销毁
     return null // 返回 null，改用兜底
   }
   canvas.addEventListener("webglcontextlost",()=>{ // WebGL 上下文丢失时（例如 iOS 后台回收）
+    if(listeners.signal.aborted) return // 是自己销毁的，不用管（旧版 Safari 移除不了这个监听）
     destroy() // 销毁
-    onLost() // 通知控制器改用兜底
+    onLost() // 通知控制器重建
   },on) // 监听可一次性移除
   document.documentElement.classList.add("lg-webgl") // 标记 WebGL 生效，CSS 去掉玻璃底色和模糊
   start() // 开始动画
@@ -540,28 +541,41 @@ void main(){ // 每个屏幕像素
     start() // 按新设置重新开始
     draw(performance.now()) // 立即画一帧
   },on) // 监听可一次性移除
-  return {destroy} // 返回销毁接口
+  return {destroy,lost:()=>gl.isContextLost()} // 返回：销毁、上下文丢没丢
 }
 // 优先用 WebGL；不支持、上下文丢失或系统要求降低透明度时，用 2D 兜底背景和 CSS 玻璃。
 // "降低透明度"可以随时切换，切换后立即生效。
 // iOS Safari 常在页面切到后台后回收 WebGL 上下文，回到前台时重新创建
 ;(function liquidGlassController(){ // 立即执行：决定用 WebGL 还是兜底
+  const root=document.documentElement // 根元素
   const reduceTransparency=matchMedia("(prefers-reduced-transparency: reduce)") // 系统“降低透明度”设置
-  // WebGL 创建失败或运行中丢失时，先用兜底背景顶上，再按这些间隔自动重试；用完后等下次回到前台再试。
-  // iOS 刚启动或从后台切回时偶尔建不起来，原来失败一次就再也不试，只剩没有折射的磨砂玻璃
-  const RETRY_DELAYS=[500,1500,4000,10000] // 第 1～4 次重试前等待的毫秒数
+  // WebGL 创建失败时，先用兜底背景顶上，再按这些间隔自动重试；用完后等下次回到前台再试。
+  // iOS 刚启动或从后台切回时偶尔建不起来：前三次隔得很短，打开页面时赶在淡出来之前建好；以后再建好的，慢慢换过去
+  const RETRY_DELAYS=[80,160,320,1000,3000,10000] // 第 1～6 次重试前等待的毫秒数
   let webgl=null // 当前的 WebGL 实例
+  let builtAt=-1e9 // 当前的 WebGL 是什么时候建好的
+  let fallback=false // 兜底背景是不是正被看见
   let retries=0 // 已经安排过几次重试（WebGL 成功运行或回到前台时清零）
   let retryTimer=0 // 下一次重试的计时器
+  function settled(){ // 背景定下来了（用 WebGL 还是兜底、第一帧已经画好）
+    root.classList.add("lg-settled") // open.js 看到后，页面才从底色里淡出来
+  }
+  function useFallback(){ // 改用兜底背景
+    fallback=document.visibilityState==="visible" // 记下看不看得见：在后台时看不见
+    liquidBackdrop.start() // 马上画出来
+  }
   function scheduleRetry(){ // 安排下一次重试
     clearTimeout(retryTimer) // 取消已安排的重试
     if(retries>=RETRY_DELAYS.length) return // 次数用完：等下次回到前台再试
-    retryTimer=setTimeout(apply,RETRY_DELAYS[retries++]) // 依次等 0.5、1.5、4、10 秒再试
+    retryTimer=setTimeout(apply,RETRY_DELAYS[retries++]) // 等一会儿再试
   }
   function onLost(){ // WebGL 运行中丢失时（例如 iOS 回收显存）
     webgl=null // 清掉 WebGL 实例
-    liquidBackdrop.start() // 先用兜底背景顶上
-    scheduleRetry() // 稍后重建
+    if(document.visibilityState==="visible"&&performance.now()-builtAt>1000) apply() // 马上重建：液体接着刚才的样子继续流，看不出换过
+    else{ // 在后台（回到前台时再建），或者刚建好又丢了（可能还会丢，等一会儿再建）
+      useFallback() // 先用兜底背景顶上
+      scheduleRetry() // 稍后重建
+    }
   }
   function create(){ // 创建 WebGL，出错时清理干净
     try{ // 尝试
@@ -569,29 +583,43 @@ void main(){ // 每个屏幕像素
     }catch(error){ // 初始化出错时
       console.warn("液体玻璃初始化失败:",error) // 在控制台记录
       document.querySelectorAll(".lg-canvas").forEach(c=>c.remove()) // 移除可能残留的画布
-      document.documentElement.classList.remove("lg-webgl") // 去掉 WebGL 生效的标记
+      root.classList.remove("lg-webgl") // 去掉 WebGL 生效的标记
       return null // 返回 null
     }
   }
   function apply(){ // 根据当前设置选择 WebGL 或兜底
     clearTimeout(retryTimer) // 这次就是在处理，取消已安排的重试
-    if(reduceTransparency.matches){ // 开启了降低透明度
-      if(webgl) webgl.destroy() // 有 WebGL 就销毁
+    if(webgl&&(reduceTransparency.matches||webgl.lost())){ // 开启了降低透明度，或者在后台时丢了、还没收到通知
+      webgl.destroy() // 销毁
       webgl=null // 清掉 WebGL 实例
-      liquidBackdrop.start() // 改用兜底（实底玻璃）
+    }
+    if(reduceTransparency.matches){ // 开启了降低透明度
+      useFallback() // 改用兜底（实底玻璃）
+      settled() // 定下来了
       return // 结束
     }
     if(webgl) return // WebGL 已在运行就不处理
+    // 兜底背景正被看见（页面已经淡出来）：加上 lg-swap，慢慢换过去，不会突然变样（见 layout.css）。
+    // 看不见时直接换：例如在后台丢了、回到前台重建好的，看着就和离开时一样
+    root.classList.toggle("lg-swap",fallback&&root.classList.contains("page-ready"))
     webgl=create() // 尝试创建 WebGL
     if(webgl){ // 创建成功
+      builtAt=performance.now() // 记下时间
       retries=0 // 重试次数清零
+      fallback=false // 不用兜底了
       liquidBackdrop.stop() // 停止兜底背景
+      settled() // 定下来了
     }else{ // 创建失败
-      liquidBackdrop.start() // 先用兜底背景
+      useFallback() // 先用兜底背景
+      if(retries>2||!window.WebGLRenderingContext) settled() // 连着试了几次都不行，或者浏览器不支持：先用兜底显示
       scheduleRetry() // 稍后再试
     }
   }
-  apply() // 页面加载时先选一次
+  document.addEventListener("animationend",event=>{ // 慢慢换完时（动画见 layout.css）
+    if(event.animationName==="old-look-leave") root.classList.remove("lg-swap") // 去掉标记，玻璃面板的发光层恢复原来的用处
+  })
+  // 等页面的第一帧（底色）画出来再建：建 WebGL 要几百毫秒，先建的话，这段时间屏幕上还是系统的白底
+  requestAnimationFrame(()=>setTimeout(apply)) // 第一帧画完后
   onMediaChange(reduceTransparency,apply) // 降低透明度切换时重新选
   document.addEventListener("visibilitychange",()=>{ // 页面可见性变化时
     if(document.visibilityState!=="visible") return // 切到后台时不处理
