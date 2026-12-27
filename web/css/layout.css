@@ -37,6 +37,23 @@
   backdrop-filter:none; /* 去掉 CSS 背景模糊 */
   box-shadow:none; /* 去掉内侧高光（由 WebGL 画） */
 }
+/* 兜底背景已经被看见、WebGL 才建好时（liquid-glass.js 加上 lg-swap，换完去掉）：原来的样子慢慢变透明，露出 WebGL 画的，不会突然变样。
+   不能让背景模糊自己慢慢变没：Safari 会在开头突然变得很鲜艳 */
+.lg-webgl.lg-swap .backdrop, /* 兜底背景和 */
+.lg-webgl.lg-swap .glass::after { /* 玻璃面板原来的样子（这段时间由发光层来画） */
+  visibility:visible; /* 换完以前仍然显示 */
+  animation:old-look-leave .6s ease-in-out both; /* 0.6 秒，换完后保持透明 */
+}
+.lg-webgl.lg-swap .glass::after { /* 玻璃面板原来的样子：和 glass.css 里的 .glass 一样 */
+  background:var(--glass-spec),var(--glass-bg); /* 镜面反光叠在玻璃底色上 */
+  -webkit-backdrop-filter:var(--glass-blur); /* 背景模糊（Safari） */
+  backdrop-filter:var(--glass-blur); /* 背景模糊 */
+  box-shadow:var(--glass-inset); /* 内侧高光 */
+}
+@keyframes old-look-leave { /* 原来的样子慢慢变透明 */
+  from {opacity:1;} /* 开始：和换以前一样 */
+  to {opacity:0;} /* 最后完全透明 */
+}
 .container { /* 页面内容容器 */
   position:relative; /* 建立定位上下文 */
   z-index:1; /* 放在背景画布上面 */
@@ -59,8 +76,9 @@ html.ios-app .container { /* 主屏幕 App 的内容容器：上下留白一样�
   padding-top:max(24px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 上方留白 */
   padding-bottom:max(24px, env(safe-area-inset-top), env(safe-area-inset-bottom)); /* 下方留白：和上方一样 */
 }
-html.ios-app { /* 主屏幕 App 的根元素 */
+html.ios-app.page-ready { /* 主屏幕 App 的根元素（页面淡出来以后；之前和盖着的底色一样，不然刚打开时会闪一下这个颜色） */
   background-color:var(--strip); /* 万一底部仍留一条，用与液体协调的颜色代替发白的底色（系统用页面底色给那一条上色） */
+  transition:background-color .6s ease-in-out; /* 和页面一起慢慢换过来 */
 }
 html.ios-app .lg-canvas, /* 主屏幕 App 的 WebGL 画布和 */
 html.ios-app .backdrop { /* 兜底背景 */
@@ -80,9 +98,12 @@ html.ios-app .backdrop { /* 兜底背景 */
     pointer-events:none; /* 不接收点击 */
   }
 }
-/* 打开时整个页面从底色里慢慢淡出来：最上面盖一层底色，头几帧画好后（ios-app.js 给根元素加上 page-ready）再让它变透明。
+/* 打开时整个页面从底色里慢慢淡出来：最上面盖一层底色，都准备好后（open.js 给根元素加上 page-ready）再让它变透明。
    不直接改页面内容的透明度：没有 WebGL 时，玻璃的背景模糊在半透明的父元素里不起作用，会在最后突然出现。
    只是变透明，没有任何移动，减弱动态效果时也一样 */
+html:not(.page-ready) { /* 页面淡出来以前的根元素 */
+  background:var(--bg-cover); /* 和盖着的底色一样：浏览器有时会先画根元素、再画盖着的底色，颜色不一样就会闪一下 */
+}
 body::after { /* 盖在页面上的底色 */
   content:""; /* 伪元素必须有 content 才会显示 */
   position:fixed; /* 固定在屏幕上 */
@@ -93,18 +114,26 @@ body::after { /* 盖在页面上的底色 */
   height:100lvh; /* 高度等于大视口，盖住 iOS 工具栏区域 */
   height:calc(100lvh + var(--screen-extra)); /* 主屏幕 App 里再多延伸状态栏的高度 */
   z-index:3; /* 盖在背景、内容和状态栏渐变上面 */
-  background:var(--bg-page); /* 和页面底色一样 */
+  background:var(--bg-cover); /* 和 App 刚打开、页面还没画出来时系统显示的底色一样，接得上 */
   pointer-events:none; /* 不接收点击：淡出的过程中按钮就能点 */
   transition:opacity .6s ease-in-out,visibility 0s .6s; /* 0.6 秒变透明，之后不再显示 */
-  animation:page-giveup .6s ease-in-out 5s forwards; /* 保险：脚本不能运行、一直等不到 page-ready 时，5 秒后自己变透明，不会一直盖着 */
+  animation:page-giveup .6s ease-in-out 5s forwards; /* 保险：脚本不能运行、没有下载到时，5 秒后自己变透明，不会一直盖着 */
+}
+html.page-open body::after { /* open.js 在运行：由它决定什么时候变透明 */
+  animation:none; /* 不需要保险 */
 }
 html.ios-app body::after { /* 主屏幕 App 里 */
   min-height:var(--screen-h); /* 至少铺满整个屏幕 */
 }
-html.page-ready body::after { /* 头几帧画好了 */
+html.page-ready body::after { /* 都准备好了 */
   opacity:0; /* 变透明 */
   visibility:hidden; /* 透明之后不再显示 */
-  animation:none; /* 不再需要保险 */
+}
+html.page-leaving body::after { /* 用着的时候换新版（见 open.js）：先淡回底色，再重新打开页面 */
+  opacity:1; /* 盖住 */
+  visibility:visible; /* 显示 */
+  pointer-events:auto; /* 这时按钮不能点 */
+  transition:opacity .3s ease-in-out; /* 0.3 秒 */
 }
 @keyframes page-giveup { /* 自己变透明 */
   to {opacity:0;visibility:hidden;} /* 完全透明、不显示 */
